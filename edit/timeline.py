@@ -109,6 +109,8 @@ def layer(i, t, ez=1.0):
         elif name == 'slabhit': f = slabhit_fx(f, t, s)
         elif name == 'gapsplit': f = gapsplit_fx(f, t, s)
         elif name == 'flicker': f = flicker_fx(f, t, s)
+        elif name == 'slash': f = slash_fx(f, i, t, s)
+        elif name == 'ghosthit': f = ghosthit_fx(f, i, t, s)
         elif name == 'emblempulse': f = emblempulse_fx(f, i, t, s)
         elif name == 'ekg': f = ekg_overlay(f, t, s, flat_from=(s['end'] - 0.30) if s.get('out') == 'flatline' else None)
         else: raise ValueError('unknown fx %r on shot %d' % (name, i))
@@ -7928,8 +7930,9 @@ def flicker_fx(f, t, s):
     import config as _c
     for g_ in getattr(_c, 'SILENT', ()):
         tg = GRID0 + g_ * HALF
-        if not (s['start'] + 0.05 <= tg < s['end'] - 0.05) or not (tg <= t < tg + HALF): continue
-        u = (t - tg) / HALF
+        ln = HALF * getattr(_c, 'SILENT_LEN', 1)
+        if not (s['start'] + 0.05 <= tg < s['end'] - 0.05) or not (tg <= t < tg + ln): continue
+        u = (t - tg) / ln
         lv = 1 - 0.58 * ss(0.0, 0.06, u) + 0.40 * ss(0.22, 0.26, u) - 0.40 * ss(0.32, 0.36, u) + 0.58 * ss(0.80, 1.0, u)
         warm = np.float32([0.90, 0.97, 1.08])
         return f * (lv * (warm * (1 - lv) + lv))[None, None, :] if lv < 0.999 else f
@@ -8157,6 +8160,327 @@ def t_caseboard(t, A, a, end):
     return f
 
 
+# ==== Kit X ("Phantom" v2, edits/phantom2): a different graphic on every cut, plus graphics on the drum hits ====
+def _s5(x): x = clamp(x); return x * x * x * (x * (6 * x - 15) + 10)
+
+
+def _rm(im, mx, my, ip, borderMode=cv2.BORDER_REFLECT):
+    return cv2.remap(np.ascontiguousarray(im, np.float32), np.ascontiguousarray(mx, np.float32), np.ascontiguousarray(my, np.float32), ip, borderMode=borderMode)
+
+
+def _wblur(q, sg_):
+    r = int(sg_ * 4); return cv2.GaussianBlur(cv2.copyMakeBorder(q, r, r, r, r, cv2.BORDER_WRAP), (0, 0), sg_)[r:-r, r:-r]
+
+
+def _soft(m, s, q=4):
+    """Cheap wide blur of a mask (done at 1/q size)."""
+    return cv2.resize(cv2.GaussianBlur(cv2.resize(np.float32(m), (W // q, H // q), interpolation=cv2.INTER_AREA), (0, 0), s / q), (W, H))
+
+
+def _noise(key, div, oct_=4, seed=1):
+    k = ('k10n', key)
+    if k not in _K4: _K4[k] = cv2.resize(fbm(H // div, W // div, oct_, seed, 4), (W, H), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+    return _K4[k]
+
+
+def slash_fx(f, i, t, s):
+    """Knife-cut hit: a thin blade of light rips across the frame, the picture slips along the cut and snaps back."""
+    import config as _c
+    for n, st in enumerate(getattr(_c, 'SLASH', ())):
+        th = GRID0 + st * HALF
+        if not (s['start'] - 1e-6 <= th < s['end']) or not (0 <= t - th < 0.24): continue
+        u = (t - th) / 0.24; ang = math.radians((24, -31, 14, -18)[n % 4]); nx, ny = -math.sin(ang), math.cos(ang)
+        d = (XX - W / 2) * nx + (YY - (0.56, 0.36, 0.62, 0.44)[n % 4] * H) * ny
+        along = ((XX - W / 2) * math.cos(ang) + (YY - H / 2) * math.sin(ang)) / W
+        off = 46 * (1 - eout(u)); M = lambda q: np.float32([[1, 0, q * math.cos(ang)], [0, 1, q * math.sin(ang)]])
+        up = cv2.warpAffine(f, M(off), (W, H), borderMode=cv2.BORDER_REFLECT); dn = cv2.warpAffine(f, M(-off), (W, H), borderMode=cv2.BORDER_REFLECT)
+        m = ss(-1.5, 1.5, d)[..., None]; f = up * (1 - m) + dn * m
+        reach = ss(-0.9, -0.75, along + 1.9 * clamp(u / 0.28) - 0.95) if n % 2 else ss(-0.9, -0.75, -along + 1.9 * clamp(u / 0.28) - 0.95)
+        w_ = 9 * (1 - u) ** 1.5 + 0.6; line = np.exp(-(d / w_) ** 2) * reach * (1 - u); gl = np.exp(-(d / 60) ** 2) * reach * (1 - u) ** 2
+        f = f + line[..., None] * np.float32([0.92, 0.94, 1.0]) * 1.2 + gl[..., None] * np.float32([0.05, 0.04, 0.55])
+    return f
+
+
+def ghosthit_fx(f, i, t, s):
+    """Snare graphic: the subject's own outline jumps off him in red and expands away."""
+    import config as _c
+    for st in getattr(_c, 'GHOST', ()):
+        th = GRID0 + st * HALF
+        if not (s['start'] - 1e-6 <= th < s['end']) or not (0 <= t - th < 0.26): continue
+        u = (t - th) / 0.26; k = ('ghst', i, st)
+        if k not in _K4:
+            g = cv2.GaussianBlur(cv2.resize(luma(shot(i, th)), (W // 2, H // 2), interpolation=cv2.INTER_AREA), (0, 0), 3.5)
+            e = np.hypot(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)); e = np.clip(e / (np.percentile(e, 98.5) + 1e-6), 0, 1) ** 1.6
+            _K4[k] = e.astype(np.float32)
+        z = 2 * (1 + 0.20 * eout(u)); e = cv2.warpAffine(_K4[k], np.float32([[z, 0, W / 2 - z * W / 4], [0, z, 0.42 * H - z * 0.21 * H]]), (W, H))
+        f = f + (e * (1 - u) ** 1.3)[..., None] * np.float32([0.10, 0.06, 0.95]) * 0.85
+    return f
+
+
+def t_xrayscan(t, c, A, B, a, b):
+    """A scanner bar sweeps down him: just under the bar he is an X-ray, and above it the next shot is developed."""
+    p = _s5((t - a) / (b - a)) * 0.6 + clamp((t - a) / (b - a)) * 0.4; y = lerp(-0.06 * H, 1.36 * H, p); bw = 0.30 * H
+    Af, Bf = layer(A, t), layer(B, t); d = YY - y
+    g = luma(Af); lo, hi = np.percentile(g[::12, ::12], (8, 97)); g = np.clip((g - lo) / (hi - lo + 0.02), 0, 1) ** 0.8
+    xr = (1 - g) * ss(0.0, 0.10, g) * 1.05 + 0.03; sh = cv2.GaussianBlur(xr, (0, 0), 5); xr = np.clip(xr + 2.6 * (xr - sh), 0, 1.2)
+    xf = xr[..., None] * np.float32([1.0, 0.82, 0.62]) * 0.95 + np.float32([0.10, 0.05, 0.02])
+    xf = xf * (0.90 + 0.10 * np.sin(YY * 0.9))[..., None]
+    band = ss(-bw - 3, -bw + 3, d) * (1 - ss(-3, 3, d)); below = ss(-3, 3, d)
+    f = Bf * (1 - band - below)[..., None] + xf * band[..., None] + Af * below[..., None]
+    bar = np.exp(-(d / 5) ** 2) * 1.3 + np.exp(-(np.abs(d) / 70)) * 0.45; e2 = np.exp(-((d + bw) / 4) ** 2) * 0.7
+    return f + (bar + e2)[..., None] * np.float32([1.0, 0.86, 0.62])
+
+
+def _lamp(f, bx, by, ang, glow):
+    """An enamel pendant lamp on its cord, hanging along `ang` (radians from vertical), lit from inside."""
+    dx, dy = math.sin(ang), math.cos(ang); px, py = -dy, dx            # axis (down the cord) and its perpendicular
+    P = lambda al, ac: [bx + dx * al + px * ac, by + dy * al + py * ac]
+    cv2.line(f, tuple(int(v) for v in P(-2200, 0)), tuple(int(v) for v in P(-210, 0)), (0.16, 0.17, 0.18), 9, cv2.LINE_AA)
+    cv2.line(f, tuple(int(v) for v in P(-2200, 3)), tuple(int(v) for v in P(-210, 3)), (0.42, 0.46, 0.50), 2, cv2.LINE_AA)
+    def poly(pts, col): cv2.fillPoly(f, [np.int32(np.float32(pts) * 8)], col, cv2.LINE_AA, 3)
+    poly([P(-215, -34), P(-215, 34), P(-150, 44), P(-150, -44)], (0.20, 0.21, 0.22))
+    poly([P(-155, -52), P(-155, 52), P(-6, 236), P(-6, -236)], (0.10, 0.11, 0.10))
+    for k, v in enumerate((0.20, 0.30, 0.22)): poly([P(-155, 8 + k * 9), P(-155, 17 + k * 9), P(-6, 76 + k * 30), P(-6, 40 + k * 30)], (v, v, v * 0.95))
+    poly([P(-10, -240), P(-10, 240), P(8, 244), P(8, -244)], (0.34, 0.36, 0.36))
+    d = np.hypot(XX - bx - dx * 26, YY - by - dy * 26)
+    return f + (np.exp(-(d / 44) ** 2) * 2.2 + np.exp(-(d / 150) ** 2) * 0.7)[..., None] * np.float32([0.62, 0.86, 1.0]) * glow
+
+
+def t_lampdrop(t, c, A, B, a, b):
+    """The drop: a pendant lamp swings through a dark room. Its cone of light rakes his face on the way in; crossing
+    the middle on the drop the cone bursts wide open and what it lights is the next shot."""
+    R = 1.02 * H; px, py = 0.5 * W, -0.62 * H
+    if t < c: th = -29 * math.cos(0.5 * math.pi * clamp((t - a) / (c - a)))
+    else: th = 46 * math.sin(0.5 * math.pi * clamp((t - c) / (b - c)))
+    r = math.radians(th); bx, by = px + R * math.sin(r), py + R * math.cos(r)
+    vx, vy = XX - bx, YY - by; dist = np.hypot(vx, vy) + 1e-3; ca = (vx * math.sin(r) + vy * math.cos(r)) / dist
+    an = np.degrees(np.arccos(np.clip(ca, -1, 1))); on = ss(a, a + 0.30, t); op = _s5((t - (c - 0.07)) / 0.26)
+    half = lerp(34, 200, op); cone = 1 - ss(half - 9, half + 3, an); fall = np.exp(-(dist / (1.05 * H)) ** 2)
+    warm = np.float32([0.84, 0.96, 1.08])
+    lit = lerp(1.0, 0.34, on) + on * cone * (0.25 + 1.75 * fall)
+    if t < c - 0.07: f = layer(A, t) * lit[..., None] * lerp(np.ones(3, np.float32), warm, on)
+    else:
+        se = clamp((t - c) / (b - c)); Bf = layer(B, t, 1.12 - 0.12 * eout(se)) * (1 + (0.9 * fall * (1 - se) ** 1.5)[..., None] * warm)
+        f = (layer(A, t) * 0.34) * (1 - cone[..., None]) + Bf * cone[..., None] if op < 0.999 else Bf
+    f = f + (cone * np.exp(-dist / (0.42 * H)) * 0.16 * on * (1 - op))[..., None] * np.float32([0.6, 0.85, 1.0])   # light in the dusty air
+    return _lamp(np.ascontiguousarray(f.astype(np.float32)), bx, by, r, 0.85 + 0.9 * math.exp(-((t - c) / 0.05) ** 2))
+
+
+def t_celluloid(t, c, A, B, a, b):
+    """The film sticks in the gate: it blisters, browns and burns through from a few points onto the next shot."""
+    n = _noise('cel', 10, 5, 77); nf = _noise('celf', 3, 3, 78); p = clamp((t - a) / (b - a)); k = p ** 1.9
+    d = np.full((H, W), 9.0, np.float32)
+    for x, y, dl in ((0.62, 0.36, 0.0), (0.24, 0.66, 0.16), (0.80, 0.86, 0.26)): d = np.minimum(d, np.hypot(XX / W - x, (YY / H - y) * H / W) + dl)
+    e = d + (n - 0.5) * 0.62 + (nf - 0.5) * 0.10 - k * 2.15                       # <0 burnt through
+    warp = np.clip(1 - e / 0.45, 0, 1) * 26; Af = _rm(layer(A, t), XX + (n - 0.5) * warp * 3, YY + (nf - 0.5) * warp * 3, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    char = 1 - ss(0.02, 0.30, e); f = Af * (1 - 0.96 * char[..., None] ** 1.3) + (np.exp(-((e - 0.24) / 0.10) ** 2) * 0.30)[..., None] * np.float32([0.04, 0.16, 0.42])
+    hole = 1 - ss(-0.012, 0.004, e); f = f * (1 - hole[..., None]) + layer(B, t, 1.08 - 0.08 * _s5(p)) * hole[..., None]
+    rim = np.exp(-((e - 0.012) / 0.016) ** 2); em = np.exp(-(np.abs(e) / 0.09)) * (0.6 + 0.4 * nf)
+    return f + (rim[..., None] * np.float32([0.45, 0.85, 1.0]) * 1.3 + em[..., None] * np.float32([0.02, 0.22, 0.85]) * 0.7) * (1 - ss(0.88, 1.0, p))
+
+
+def t_halftone(t, c, A, B, a, b):
+    """The shot breaks into fat ink dots on red paper, the dots re-form as the next face, and sharpen into it."""
+    A_ = t < c; u = clamp((t - a) / (c - a)) if A_ else 1 - clamp((t - c) / (b - c)); src = layer(A if A_ else B, t, 1 + 0.10 * u)
+    cs = lerp(12, 62, u ** 1.4); an = math.radians(22); X, Y = XX * math.cos(an) + YY * math.sin(an), -XX * math.sin(an) + YY * math.cos(an)
+    gx, gy = (np.floor(X / cs) + 0.5) * cs, (np.floor(Y / cs) + 0.5) * cs; cx, cy = gx * math.cos(an) - gy * math.sin(an), gx * math.sin(an) + gy * math.cos(an)
+    l = _rm(cv2.GaussianBlur(luma(src), (0, 0), max(1.0, cs * 0.30)), cx.astype(np.float32), cy.astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    l = np.clip((l - np.percentile(l[::16, ::16], 4)) / (np.percentile(l[::16, ::16], 97) - np.percentile(l[::16, ::16], 4) + 0.03), 0, 1) ** 0.62
+    r = cs * 0.72 * np.sqrt(1 - 0.95 * l); ink = 1 - ss(r - 1.3, r + 1.3, np.hypot(X - gx, Y - gy))
+    pr = (1 - ink)[..., None] * np.float32([0.16, 0.11, 0.95]) + ink[..., None] * np.float32([0.035, 0.02, 0.03]); k = ss(0.10, 0.45, u)
+    return src * (1 - k) + pr * k
+
+
+def t_tileflip(t, c, A, B, a, b):
+    """The frame is a wall of tiles that flip over in a diagonal wave, each one landing as a piece of the next shot."""
+    nx, ny = 5, 9; tw, th_ = W / nx, H / ny; ix, iy = np.floor(XX / tw), np.floor(YY / th_)
+    u = clamp((t - a) / (b - a)); dl = (ix / (nx - 1) * 0.45 + iy / (ny - 1) * 0.55) * 0.52; q = np.clip((u - dl) / 0.48, 0, 1); q = q * q * (3 - 2 * q)
+    cs = np.cos(q * math.pi); lx = XX - (ix + 0.5) * tw; ly = YY - (iy + 0.5) * th_; ac = np.maximum(np.abs(cs), 0.02)
+    persp = 1 + np.sin(q * math.pi) * (lx / tw) * 0.55; sx = lx / ac; sy = ly * persp; ok = (np.abs(sx) < tw / 2) & (np.abs(sy) < th_ / 2)
+    mx, my = ((ix + 0.5) * tw + sx).astype(np.float32), ((iy + 0.5) * th_ + sy).astype(np.float32)
+    im = np.where((cs > 0)[..., None], _rm(layer(A, t), mx, my, cv2.INTER_LINEAR), _rm(layer(B, t), mx, my, cv2.INTER_LINEAR))
+    sn = np.sin(q * math.pi); im = im * (1 - 0.55 * sn)[..., None] + (np.exp(-((q - 0.62) / 0.09) ** 2) * 0.35)[..., None]
+    ed = np.maximum(np.abs(sx) / tw, np.abs(sy) / th_); im = im * (1 - 0.7 * ss(0.470, 0.498, ed) * np.minimum(1, sn * 3))[..., None]
+    return im * ok[..., None] + (~ok)[..., None] * np.float32([0.03, 0.02, 0.10])
+
+
+def _liquid():
+    if 'liq' in _K4: return _K4['liq']
+    rg = np.random.default_rng(9); x = np.arange(W // 2, dtype=np.float32); p = np.zeros_like(x)
+    for q in np.linspace(14, W // 2 - 14, 13) + rg.uniform(-14, 14, 13):               # fingers with round tips
+        w_ = rg.uniform(13, 30); L = rg.uniform(60, 420); d = np.abs(x - q); p = np.maximum(p, np.where(d < w_, L + np.sqrt(np.maximum(w_ ** 2 - d ** 2, 0)) * 1.5, 0))
+    b = np.interp(x, np.linspace(0, W // 2, 6), rg.uniform(0, 90, 6)); n = np.zeros((H // 2 + 120, W // 2), np.float32)
+    for k, a_ in ((40, 1.0), (90, 0.5)): n += a_ * cv2.resize(rg.random((9 * k // 40, k)).astype(np.float32), (W // 2, H // 2 + 120), interpolation=cv2.INTER_CUBIC)
+    _K4['liq'] = ((np.maximum(p, b)).astype(np.float32), cv2.GaussianBlur(cv2.GaussianBlur(b[None].astype(np.float32), (0, 0), 12), (0, 0), 20)[0], cv2.GaussianBlur(n, (0, 0), 4).astype(np.float32)); return _K4['liq']
+
+
+def t_bloodrun(t, c, A, B, a, b):
+    """The one blood moment: a sheet of blood runs down the frame in round-tipped fingers -- thick, dark, glossy,
+    refracting -- and as it drains off the bottom the next shot is behind it."""
+    prof, tail, n = _liquid(); h, w = H // 2, W // 2; y = np.arange(h, dtype=np.float32)[:, None]; k1, k2 = clamp((t - a) / (c + 0.04 - a)) ** 1.5, _s5((t - (c - 0.05)) / (b - c + 0.05))
+    y1 = -480 + (h + 500) * k1 + prof * min(1, 0.35 + k1); y0 = -120 + (h + 260) * k2 + tail * 1.2; mk = ((y < y1[None]) & (y > y0[None])).astype(np.uint8)
+    pad = cv2.copyMakeBorder(mk, 1, 1, 1, 1, cv2.BORDER_REPLICATE); d = cv2.distanceTransform(pad, cv2.DIST_L2, 3)[1:-1, 1:-1]; q = np.clip(d / 24, 0, 1); hg = np.sqrt(np.clip(1 - (1 - q) ** 2, 0, 1)) * (0.62 + 0.62 * n[110 - int(60 * k1 + 45 * k2):][:h]) * (q > 0); hg = cv2.GaussianBlur(hg.astype(np.float32), (0, 0), 2.0)
+    gx, gy = cv2.Sobel(hg, cv2.CV_32F, 1, 0, scale=0.125), cv2.Sobel(hg, cv2.CV_32F, 0, 1, scale=0.125); nz = 0.020; L_ = np.sqrt(gx ** 2 + gy ** 2 + nz ** 2); nx, ny, nzn = -gx / L_, -gy / L_, nz / L_
+    sp = np.clip(-0.40 * nx - 0.50 * ny + 0.77 * nzn, 0, 1); sp2 = np.clip(0.62 * nx + 0.10 * ny + 0.78 * nzn, 0, 1); spec = sp ** 70 * 0.95 + sp ** 12 * 0.10 + sp2 ** 50 * 0.28; dif = np.clip(0.25 + 0.60 * nzn - 0.35 * ny - 0.15 * nx, 0, 1)
+    up = lambda v: cv2.resize(np.float32(v), (W, H), interpolation=cv2.INTER_LINEAR); m, S_, D_ = up(ss(0.10, 0.45, hg)), up(spec), up(dif); isA = up(y > (y0[None] + y1[None]) / 2); Af, Bf = layer(A, t), layer(B, t, 1.08 - 0.08 * k2)
+    un = Bf * (1 - isA[..., None]) + Af * isA[..., None]; ref = _rm(un, XX + up(nx) * 46, YY + up(ny) * 46, cv2.INTER_LINEAR); col = D_[..., None] * np.float32([0.030, 0.010, 0.36]) + luma(ref)[..., None] * np.float32([0.012, 0.006, 0.13]) + S_[..., None] * np.float32([0.86, 0.88, 1.0])
+    sh = _soft(np.roll(m, 14, 0), 14); un = un * (1 - 0.5 * (sh * (1 - m))[..., None]); return un * (1 - m[..., None]) + col * m[..., None]
+
+
+def t_fanblades(t, c, A, B, a, b):
+    """An industrial fan spins up in front of the lens: the blades fatten until they close the frame on the beat, then
+    thin out over the next shot, light strobing through the gaps."""
+    cx, cy = 0.5 * W, 0.44 * H; r = np.hypot(XX - cx, YY - cy); th = np.arctan2(YY - cy, XX - cx); u = clamp((t - a) / (b - a)); rot = 7.6 * u - 2.4 * (u - 0.5) ** 3
+    cov = ss(a, c, t) if t < c else 1 - _s5((t - c) / (b - c)); cov = cov ** 0.85; N_ = 5; s = ((th + r / (0.9 * H) * 0.9 - rot) / (2 * math.pi) * N_) % 1.0
+    hw = 1.04 * cov; bl = ss(-0.012, 0.012, hw - s) * ss(0.0, 0.03, s + (hw >= 1)) if hw > 0.004 else np.zeros((H, W), np.float32)
+    src = layer(A if t < c else B, t, 1.0 + 0.06 * cov); src = src * (1 + 0.25 * cov)
+    g = s / max(hw, 0.05); st = (0.055 + 0.17 * np.exp(-((g - 0.16) / 0.10) ** 2) + 0.07 * g) * (0.88 + 0.12 * np.sin(r * 0.35)); steel = st[..., None] * np.float32([1.06, 1.0, 0.95])
+    sh = _soft(bl, 22); f = src * (1 - 0.5 * sh[..., None]) * (1 - bl[..., None]) + steel * bl[..., None]
+    hr = 0.115 * W * min(1, cov * 2.2); hub = 1 - ss(hr - 2, hr + 2, r); hb = 0.12 + 0.30 * np.exp(-(np.hypot(XX - cx + hr * 0.35, YY - cy + hr * 0.4) / (hr * 0.5 + 1)) ** 2)
+    ring = np.exp(-((r - hr * 0.72) / 3) ** 2) * 0.12 * (hr > 5)
+    return f * (1 - hub[..., None]) + ((hb + ring) * hub)[..., None]
+
+
+def t_datamosh(t, c, A, B, a, b):
+    """Surveillance feed corruption: the picture smears in macroblocks, tears sideways, and re-locks as the next shot."""
+    bs = 60; w_, h_ = W // bs, H // bs; fr = int(t * FPS) // 2; rg = np.random.default_rng(900 + fr); r0 = np.random.default_rng(41)
+    e = clamp((t - a) / (c - a)) if t < c else 1 - clamp((t - c) / (b - c)); e = e ** 1.3; up = lambda q: cv2.resize(q.astype(np.float32), (W, H), interpolation=cv2.INTER_NEAREST)
+    sw = r0.random((h_, w_)); pb = clamp((t - (c - 0.09)) / 0.20); isB = up(sw < pb)
+    act = rg.random((h_, w_)) < 0.15 + 0.45 * e; dx = up(act * rg.normal(0, 1, (h_, w_))) * 210 * e; dy = up(act * rg.normal(0, 1, (h_, w_))) * 60 * e
+    rows = np.repeat(rg.normal(0, 1, 24) * (rg.random(24) < 0.35), H // 24 + 1)[:H][:, None] * 150 * e; mx, my = (XX + dx + rows).astype(np.float32), (YY + dy).astype(np.float32)
+    A_, B_ = layer(A, t), layer(B, t); sp = 26 * e; out = np.empty((H, W, 3), np.float32)
+    for ch, q in ((0, -sp), (1, 0), (2, sp)): out[..., ch] = _rm(A_[..., ch], mx + np.float32(q), my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT) * (1 - isB) + _rm(B_[..., ch], mx + np.float32(q), my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT) * isB
+    bad = up(rg.random((h_, w_)) < 0.05 * e); g = np.round(luma(out) * 4) / 4; out = out * (1 - bad[..., None]) + g[..., None] * np.float32([0.25, 0.20, 1.1]) * bad[..., None]
+    return out * (1 - 0.30 * e * (0.5 + 0.5 * np.sin(YY * 1.05)))[..., None]
+
+
+def _steel():
+    if 'steel' in _K4: return _K4['steel']
+    rg = np.random.default_rng(5); w_ = W // 2 + 40; br = cv2.resize(rg.random((H, 10)).astype(np.float32), (w_, H), interpolation=cv2.INTER_LINEAR); br = cv2.GaussianBlur(br, (0, 0), sigmaX=60, sigmaY=0.8)
+    xs, ys = np.meshgrid(np.arange(w_, dtype=np.float32), np.arange(H, dtype=np.float32)); g = 0.20 + 0.10 * (br - 0.5) * 4 + 0.16 * np.exp(-((xs - 0.62 * w_) / (0.20 * w_)) ** 2) + 0.05 * (1 - ys / H)
+    for y in (0.0, 0.25, 0.5, 0.75, 1.0):
+        d = ys - y * H; g += 0.13 * np.exp(-((d + 24) / 5) ** 2) - 0.13 * np.exp(-((d - 24) / 8) ** 2)
+        for x in np.linspace(70, w_ - 90, 5):
+            rr = np.hypot(xs - x, d); g += 0.30 * np.exp(-(np.hypot(xs - x + 4, d + 5) / 6) ** 2) - 0.12 * np.exp(-((rr - 13) / 4) ** 2)
+    scr = np.zeros((H, w_), np.float32)
+    for _ in range(26):
+        p = rg.uniform(0, 1, 2) * (w_, H); q = p + rg.normal(0, 1, 2) * (60, 120); cv2.line(scr, tuple(int(v) for v in p), tuple(int(v) for v in q), float(rg.uniform(0.04, 0.14)), 1, cv2.LINE_AA)
+    g = (g + scr) * (0.55 + 0.45 * ss(0, 26, w_ - xs)); im = np.clip(g, 0.02, 1)[..., None] * np.float32([1.06, 1.0, 0.93]); _K4['steel'] = im.astype(np.float32); return _K4['steel']
+
+
+def t_steeldoors(t, c, A, B, a, b):
+    """Two steel doors slam shut on the downbeat -- the frame jolts, sparks spit from the seam -- then grind open on the next shot."""
+    S = _steel(); w_ = S.shape[1]; hw = W / 2
+    if t < c: g = hw * (1 - clamp((t - a) / (c - a)) ** 2.4); f = layer(A, t)
+    else: g = hw * 1.06 * _s5((t - c - 0.10) / (b - c - 0.10)) + 16 * math.exp(-(t - c) / 0.03) * abs(math.sin((t - c) * 70)); f = layer(B, t, 1.10 - 0.10 * _s5((t - c - 0.08) / (b - c - 0.08)))
+    dl, dr = int(round(hw - g)), int(round(hw + g)); sh = np.clip(1 - np.minimum(np.abs(XX - dl), np.abs(XX - dr)) / 90, 0, 1) * ((XX > dl) & (XX < dr)); f = f * (1 - 0.65 * sh[..., None]); f = np.ascontiguousarray(f)
+    if dl > 0: f[:, :dl] = S[:, w_ - dl:] if dl <= w_ else f[:, :dl]
+    if dr < W: f[:, dr:] = S[:, ::-1][:, :W - dr]
+    if t >= c:
+        e = t - c; f = f * (1 + 0.5 * math.exp(-e / 0.05)); f = f + (np.exp(-np.abs(XX - hw) / 16) * math.exp(-e / 0.06) * 0.9)[..., None] * np.float32([0.55, 0.80, 1.0])
+        rg = np.random.default_rng(3); sk = np.zeros((H // 2, W // 2), np.float32)
+        for _ in range(70):
+            y0 = rg.uniform(0.05, 0.95) * H; v = rg.normal(0, 1300); vy = rg.uniform(-900, 300); q = lambda s_: (int((hw + v * s_) / 2), int((y0 + vy * s_ + 1700 * s_ * s_) / 2)); lf = rg.uniform(0.10, 0.34)
+            if e < lf: cv2.line(sk, q(e), q(max(0, e - 0.022)), 1 - e / lf, 2, cv2.LINE_AA)
+        sk = cv2.resize(sk, (W, H)); f = f + (sk + cv2.GaussianBlur(sk, (0, 0), 7) * 1.6)[..., None] * np.float32([0.30, 0.70, 1.0]) * 1.5
+        jx, jy = 22 * math.exp(-e / 0.07) * math.sin(e * 95), 30 * math.exp(-e / 0.07) * math.cos(e * 80); f = cv2.warpAffine(f, np.float32([[1.03, 0, jx - 0.015 * W], [0, 1.03, jy - 0.015 * H]]), (W, H), borderMode=cv2.BORDER_REFLECT) if e < 0.35 else f
+    return f
+
+
+_IRON = np.float32([[0.05, 0.0, 0.0], [0.42, 0.02, 0.16], [0.48, 0.05, 0.62], [0.12, 0.16, 0.92], [0.02, 0.55, 1.0], [0.35, 0.92, 1.0], [1.0, 1.0, 1.0]])
+def t_thermal(t, c, A, B, a, b):
+    """Night-vision heat camera: he turns into a heat map, the hottest areas bloom and re-form as the next face, then cool to normal."""
+    def heat(i, z):
+        l = luma(layer(i, t, z)); l = 0.55 * l + 0.45 * cv2.GaussianBlur(l, (0, 0), 9); lo, hi = np.percentile(l[::12, ::12], (3, 98.5)); return np.clip((l - lo) / (hi - lo + 0.02), 0, 1)
+    u = clamp((t - a) / (b - a)); x = _s5((t - (c - 0.10)) / 0.20); n = _noise('thm', 14, 4, 61); h_ = 0
+    if x < 1: h_ = h_ + (1 - x) * heat(A, 1 + 0.14 * u)
+    if x > 0: h_ = h_ + x * heat(B, 1.14 - 0.14 * u)
+    k = ss(a, a + 0.12, t) * (1 - ss(b - 0.16, b, t)); h_ = np.clip(h_ * (1 + 0.35 * math.sin(math.pi * u)) + (n - 0.5) * 0.22 * math.sin(math.pi * u), 0, 1) * 5.999
+    i0 = h_.astype(np.int32); fr = (h_ - i0)[..., None]; th_ = _IRON[i0] * (1 - fr) + _IRON[np.minimum(i0 + 1, 6)] * fr
+    th_ = th_ * (0.93 + 0.07 * np.sin(YY * 0.8))[..., None]; base = layer(A, t, 1 + 0.14 * u) if t < c else layer(B, t, 1.14 - 0.14 * u); return base * (1 - k) + th_ * k
+
+
+def t_drum(t, c, A, B, a, b):
+    """The picture wraps round a steel drum and spins like a revolver cylinder: shots whirl past and it stops on the next one."""
+    u = clamp((t - a) / (b - a)); bend = math.sin(math.pi * u) ** 0.8; R = W / 2 * lerp(14.0, 1.0, min(1, bend * 1.25)) if bend > 1e-3 else W * 9; R = max(R, W * 0.485)
+    x = (XX - W / 2) / R; ok = np.abs(x) < 0.999; ph = np.arcsin(np.clip(x, -0.999, 0.999)); cp = np.cos(ph); s_ = ph * R / W + 0.5 + 3 * _s5(u)
+    k = np.floor(s_).astype(np.int32); lx = (s_ - k) * W; dep = 1 + (1 - cp) * 0.42 * min(1, bend * 1.4); my = ((YY - 0.45 * H) * dep * (1 + 0.10 * bend) + 0.45 * H).astype(np.float32); f = np.zeros((H, W, 3), np.float32) + np.float32([0.03, 0.025, 0.04])
+    ids = (A, max(0, A - 2), min(len(SHOTS) - 1, B + 1), B)
+    for q in range(4):
+        m = (k == q) & ok
+        if m.any(): im = _rm(layer(ids[q], t if q in (0, 3) else (SHOTS[ids[q]]['start'] + SHOTS[ids[q]]['end']) / 2), lx.astype(np.float32), my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT); f = np.where(m[..., None], im, f)
+    seam = np.minimum(lx, W - lx); gl = np.exp(-(seam / 9) ** 2) * min(1, bend * 3); f = f * (1 - 0.85 * gl[..., None]) + (np.exp(-((seam - 16) / 4) ** 2) * 0.35 * min(1, bend * 3))[..., None]
+    return f * lerp(1.0, np.clip(cp, 0, 1)[..., None] ** 0.9, min(1, bend * 1.3)) + ((np.exp(-((ph + 0.55) / 0.12) ** 2) * 0.10 * bend) * ok)[..., None]
+
+
+def t_droste(t, c, A, B, a, b):
+    """Frame inside a frame inside a frame: a print opens in the middle of the shot with more inside it, and the camera falls
+    through them, turning, until the last one -- the next shot -- fills the screen."""
+    q = 0.36; N_ = 3; p = clamp((t - a) / (b - a)); pz = _s5(p) * 0.55 + (p * p * (3 - 2 * p)) * 0.45; pop = eout(clamp((t - a) / 0.13)); ids = (A, min(len(SHOTS) - 1, B + 1), max(0, A - 3), B); f = None
+    for k in range(4):
+        sc = q ** (k - N_ * pz) * (pop if k else 1.0); an = (k - N_ * pz) * 11.0 * (1 if k else 1)
+        if k == 3 and pz > 0.9999: sc, an = 1.0, 0.0
+        if sc < 0.02 or sc > 9: continue
+        tt = t if k in (0, 3) else (SHOTS[ids[k]]['start'] + SHOTS[ids[k]]['end']) / 2; M = cv2.getRotationMatrix2D((W / 2, 0.45 * H), an, sc); im = layer(ids[k], tt)
+        if f is None: f = cv2.warpAffine(im, M, (W, H), borderMode=cv2.BORDER_REFLECT); continue
+        bd = np.float32([[-26, -26], [W + 26, -26], [W + 26, H + 26], [-26, H + 26]]); qd = bd @ M[:, :2].T.astype(np.float32) + M[:, 2].astype(np.float32); m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.int32(np.clip(qd, -9000, 9000) * 8)], 1.0, cv2.LINE_AA, 3)
+        f = f * (1 - 0.6 * _soft(m, 26)[..., None] * (1 - m[..., None])); f = f * (1 - m[..., None]) + m[..., None] * np.float32([0.10, 0.07, 0.72])
+        im2 = cv2.warpAffine(im, M, (W, H), borderMode=cv2.BORDER_CONSTANT); mi = cv2.warpAffine(np.ones((H, W), np.float32), M, (W, H)); f = f * (1 - mi[..., None]) + im2
+    return f
+
+
+def t_mercury(t, c, A, B, a, b):
+    """Beads of liquid metal swell out of the picture, merge and flood it; what they reflect resolves into the next shot."""
+    h, w = H // 3, W // 3; x, y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32)); rg = np.random.default_rng(12); u = clamp((t - a) / (b - a)); fd = np.zeros((h, w), np.float32)
+    for k in range(17):
+        px, py = rg.uniform(0.04, 0.96) * w, rg.uniform(0.03, 0.97) * h; dl = rg.uniform(0, 0.36); g = clamp((u - dl) / 0.64); r = (rg.uniform(14, 30) * min(1, g * 7) + 128 * g ** 1.7); wob = 9 * math.sin(6 * u + k); fd += (r * r / ((x - px - wob) ** 2 + (y - py - 14 * g) ** 2 + 30)) ** 1.9
+    v = np.log(np.maximum(fd, 1e-3)); hg = np.sqrt(np.clip(1 - np.exp(-np.clip(v, 0, 9) * 1.5), 0, 1)); hg = cv2.GaussianBlur(hg, (0, 0), 1.6); gx, gy = cv2.Sobel(hg, cv2.CV_32F, 1, 0, scale=0.125), cv2.Sobel(hg, cv2.CV_32F, 0, 1, scale=0.125); L_ = np.sqrt(gx ** 2 + gy ** 2 + 0.0022)
+    up = lambda q: cv2.resize(q.astype(np.float32), (W, H), interpolation=cv2.INTER_CUBIC); nx, ny = up(-gx / L_), up(-gy / L_); m = up(ss(-0.03, 0.05, v)); rim = np.clip(np.hypot(nx, ny), 0, 1)
+    Bf = _rm(layer(B, t, 1.08 - 0.08 * u), XX - nx * 230, YY - ny * 230, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT); env = 0.5 + 0.5 * np.sin(ny * 5.5 + nx * 1.5 + 0.7); chrome = (0.10 + 0.80 * env ** 2.5)[..., None] * np.float32([1.04, 1.0, 0.97])
+    k = (ss(0.35, 0.95, rim) * (1 - ss(0.80, 1.0, u)))[..., None]; met = Bf * (1 - k) + chrome * k; Af = layer(A, t); Af = Af * (1 - 0.4 * (_soft(m, 20) * (1 - m))[..., None]); return Af * (1 - m[..., None]) + met * m[..., None]
+
+
+def t_twist(t, c, A, B, a, b):
+    """The shot winds up into a tight vortex round his face and unwinds as the next one."""
+    cx, cy = W / 2, 0.42 * H; A_ = t < c; u = clamp((t - a) / (c - a)) if A_ else 1 - clamp((t - c) / (b - c)); k = u ** 2.2; r = np.hypot(XX - cx, YY - cy); an = (5.2 if A_ else -5.2) * k * np.exp(-(r / (0.40 * H)) ** 1.5) + (0.35 if A_ else -0.35) * k
+    z = 1 / (1 + 0.45 * k); ca, sa = np.cos(an) * z, np.sin(an) * z; f = _rm(layer(A if A_ else B, t), (cx + (XX - cx) * ca - (YY - cy) * sa).astype(np.float32), (cy + (XX - cx) * sa + (YY - cy) * ca).astype(np.float32), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return f * (1 - 0.55 * k * np.exp(-(r / (0.10 * H)) ** 2))[..., None]
+
+
+def _cork2():
+    if 'crk2' in _K4: return _K4['crk2']
+    n = len(SHOTS); rg = np.random.default_rng(23); th = [cv2.resize(layer(k, (s['start'] + s['end']) / 2), (W // 2, H // 2), interpolation=cv2.INTER_AREA) for k, s in enumerate(SHOTS)]
+    cells = [(c_, r_) for r_ in range(-2, 4) for c_ in range(-2, 4)]; cells.remove((0, 0)); cells.remove((1, 1)); near = sorted(cells, key=lambda q: math.hypot(q[0] - 0.5, (q[1] - 0.5) * 1.3)); pos = {}
+    for k, q in zip([n - 1, 0] + list(range(1, n - 1)), [(0, 0), (1, 1)] + near): j = (0.0, 0.0) if k in (0, n - 1) else (rg.normal(0, 0.06), rg.normal(0, 0.04)); pos[k] = ((q[0] * 1.50 + j[0]) * W, (q[1] * 1.36 + j[1] + (0.12 if q[0] % 2 else 0)) * H, float(rg.uniform(-5, 5)))
+    sp = 1024; g = _wblur(rg.random((sp, sp)).astype(np.float32), 1.6); g2 = _wblur(rg.random((sp, sp)).astype(np.float32), 9); nm = lambda q: (q - q.mean()) / q.std()
+    ck = np.clip(0.50 + 0.09 * nm(g) + 0.05 * nm(g2) - 0.22 * (nm(g) > 1.9), 0.1, 1)[..., None] * np.float32([0.20, 0.36, 0.54]); _K4['crk2'] = (th, pos, ck.astype(np.float32)); return _K4['crk2']
+
+
+def t_caseboard2(t, A, a, end):
+    """Loop: the last shot is a print on the wall; pull back over cork, pins and red string to every shot of the edit, a red
+    marker circles the first one, and the camera glides over and pushes in until it is the frame."""
+    if t >= end: return layer(0, t - DUR)
+    th, pos, ck = _cork2(); n = len(SHOTS); u = clamp((t - a) / (end - a)); w = _s5((u - 0.16) / 0.68); pL, p0 = pos[n - 1], pos[0]; cx, cy = lerp(pL[0], p0[0], w), lerp(pL[1], p0[1], w); rot = lerp(pL[2], p0[2], w); z = math.exp(math.log(0.27) * math.sin(math.pi * u) ** 1.35)
+    c0, s0 = math.cos(math.radians(-rot)) * z, math.sin(math.radians(-rot)) * z; C = np.float64([[c0, -s0], [s0, c0]]); o = np.float64([W / 2, H / 2]); Ci = np.linalg.inv(C); X, Y = XX - W / 2, YY - H / 2
+    f = _rm(ck, ((Ci[0, 0] * X + Ci[0, 1] * Y + cx) / 3.2 % 1023).astype(np.float32), ((Ci[1, 0] * X + Ci[1, 1] * Y + cy) / 3.2 % 1023).astype(np.float32), cv2.INTER_LINEAR); f = f * (0.45 + 0.65 * np.exp(-((X / (0.85 * W)) ** 2 + (Y / (0.62 * H)) ** 2)))[..., None]; pins = {}; bd = np.float64([[-60, -60], [W + 60, -60], [W + 60, H + 190], [-60, H + 190]])
+    for k in list(range(1, n - 1)) + [n - 1, 0]:
+        ox, oy, r_ = pos[k]; ca, sa = math.cos(math.radians(r_)), math.sin(math.radians(r_)); A2 = C @ np.float64([[ca, -sa], [sa, ca]]); tv = C @ np.float64([ox - cx, oy - cy]) + o - A2 @ o; pins[k] = A2 @ np.float64([W / 2, -8]) + tv; q = (bd @ A2.T + tv).astype(np.float32)
+        if q[:, 0].max() < 0 or q[:, 0].min() > W or q[:, 1].max() < 0 or q[:, 1].min() > H: continue
+        m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.int32(np.clip(q, -9000, 9000) * 8)], 1.0, cv2.LINE_AA, 3); sh = _soft(np.roll(m, (int(34 * z), int(22 * z)), (0, 1)), 16); f = f * (1 - 0.6 * sh[..., None]) * (1 - m[..., None]) + m[..., None] * np.float32([0.80, 0.84, 0.86])
+        im = layer(n - 1, t) if k == n - 1 and u < 0.45 else layer(0, t - DUR) if k == 0 and u > 0.45 else th[k]; q_ = W / im.shape[1]; Mi = np.float32(np.hstack([A2 * q_, tv[:, None]])); f = f * (1 - cv2.warpAffine(np.ones(im.shape[:2], np.float32), Mi, (W, H))[..., None]) + cv2.warpAffine(im, Mi, (W, H))
+    st = np.zeros((H, W), np.float32); fade = 1 - ss(0.62, 0.92, z)
+    if fade > 0.01:
+        for i_, j_ in [(k, k + 1) for k in range(n - 1) if math.hypot(pos[k][0] - pos[k + 1][0], pos[k][1] - pos[k + 1][1]) < 3.3 * W] + [(n - 1, 0)]:
+            p_, q_ = pins[i_], pins[j_]; v = np.linspace(0, 1, 24)[:, None]; g = (p_ + q_) / 2 + np.float64([0, 70 * z]); cv2.polylines(st, [np.int32(np.clip((1 - v) ** 2 * p_ + 2 * v * (1 - v) * g + v * v * q_, -9000, 9000) * 8)], False, 1.0, max(2, int(9 * z)), cv2.LINE_AA, 3)
+        f = f * (1 - 0.45 * np.roll(st, (int(14 * z), int(8 * z)), (0, 1))[..., None] * fade); f = f * (1 - st[..., None] * fade) + st[..., None] * np.float32([0.10, 0.07, 0.78]) * fade
+        for p_ in pins.values():
+            if -60 < p_[0] < W + 60 and -60 < p_[1] < H + 60: r = max(4, int(34 * z)); cv2.circle(f, (int(p_[0]), int(p_[1])), r, (0.10, 0.07, 0.72), -1, cv2.LINE_AA); cv2.circle(f, (int(p_[0] - r * 0.3), int(p_[1] - r * 0.35)), max(1, r // 3), (0.72, 0.74, 1.0), -1, cv2.LINE_AA)
+        dr = _s5((u - 0.36) / 0.26)
+        if dr > 0.01:
+            ox, oy, r_ = pos[0]; v = np.linspace(-1.9, -1.9 + 6.9 * dr, 70); rr = 1 + 0.025 * np.sin(v * 2.3) + 0.012 * (v + 1.9); pt = np.stack([ox - cx + 0.60 * W * rr * np.cos(v), oy - cy + 0.60 * H * rr * np.sin(v) + 60], 1) @ C.T + o; mk = np.zeros((H, W), np.float32); cv2.polylines(mk, [np.int32(np.clip(pt, -9000, 9000) * 8)], False, 1.0, max(3, int(30 * z)), cv2.LINE_AA, 3); f = f * (1 - 0.9 * mk[..., None] * fade) + mk[..., None] * np.float32([0.08, 0.05, 0.80]) * 0.9 * fade
+    return f
+
+
 TRANSITIONS = {
     'cut':       (lambda c, o: (c, c), None),
     'leaf':      (lambda c, o: (c - .15, c + .15), lambda t, c, A, B, o: t_leaf(t, c, A, B, o.get('ang', -38), o.get('seed', 3))),
@@ -8290,6 +8614,21 @@ TRANSITIONS = {
     'flowwhip':  (lambda c, o: (c - .18, c + .18), lambda t, c, A, B, o: t_flowwhip(t, c, A, B, c - .18, c + .18)),
     'boltfollow': (lambda c, o: (c - .30, c + .30), lambda t, c, A, B, o: t_boltfollow(t, c, A, B, c - .30, c + .30)),
     'timestop':  (lambda c, o: (c - o.get('hold', .382), c + .20), lambda t, c, A, B, o: t_timestop(t, c, A, B, c - o.get('hold', .382), c + .20)),
+    # Kit X (Phantom v2)
+    'xrayscan': (lambda c, o: (c - 0.42, c + 0.30), lambda t, c, A, B, o: t_xrayscan(t, c, A, B, c - 0.42, c + 0.30)),
+    'lampdrop': (lambda c, o: (c - 1.05, c + 0.62), lambda t, c, A, B, o: t_lampdrop(t, c, A, B, c - 1.05, c + 0.62)),
+    'celluloid': (lambda c, o: (c - 0.30, c + 0.26), lambda t, c, A, B, o: t_celluloid(t, c, A, B, c - 0.30, c + 0.26)),
+    'halftone': (lambda c, o: (c - 0.24, c + 0.24), lambda t, c, A, B, o: t_halftone(t, c, A, B, c - 0.24, c + 0.24)),
+    'tileflip': (lambda c, o: (c - 0.24, c + 0.30), lambda t, c, A, B, o: t_tileflip(t, c, A, B, c - 0.24, c + 0.30)),
+    'bloodrun': (lambda c, o: (c - 0.34, c + 0.32), lambda t, c, A, B, o: t_bloodrun(t, c, A, B, c - 0.34, c + 0.32)),
+    'fanblades': (lambda c, o: (c - 0.34, c + 0.30), lambda t, c, A, B, o: t_fanblades(t, c, A, B, c - 0.34, c + 0.30)),
+    'datamosh': (lambda c, o: (c - 0.18, c + 0.24), lambda t, c, A, B, o: t_datamosh(t, c, A, B, c - 0.18, c + 0.24)),
+    'steeldoors': (lambda c, o: (c - 0.17, c + 0.42), lambda t, c, A, B, o: t_steeldoors(t, c, A, B, c - 0.17, c + 0.42)),
+    'thermal': (lambda c, o: (c - 0.26, c + 0.28), lambda t, c, A, B, o: t_thermal(t, c, A, B, c - 0.26, c + 0.28)),
+    'drum': (lambda c, o: (c - 0.28, c + 0.28), lambda t, c, A, B, o: t_drum(t, c, A, B, c - 0.28, c + 0.28)),
+    'droste': (lambda c, o: (c - 0.34, c + 0.28), lambda t, c, A, B, o: t_droste(t, c, A, B, c - 0.34, c + 0.28)),
+    'mercury': (lambda c, o: (c - 0.30, c + 0.28), lambda t, c, A, B, o: t_mercury(t, c, A, B, c - 0.30, c + 0.28)),
+    'twist': (lambda c, o: (c - 0.24, c + 0.26), lambda t, c, A, B, o: t_twist(t, c, A, B, c - 0.24, c + 0.26)),
     # Dexter kit IX (Phantom)
     'lampswing': (lambda c, o: (c - 1.00, c + .60), lambda t, c, A, B, o: t_lampswing(t, c, A, B, c - 1.00, c + .60)),
     'lenswipe':  (lambda c, o: (c - .45, c + .32), lambda t, c, A, B, o: t_lenswipe(t, c, A, B, c - .45, c + .32)),
@@ -8310,10 +8649,10 @@ TRANSITIONS = {
 }
 
 
-LOOPS = ('iris', 'tunnel', 'boltsplit', 'clock', 'rewind', 'slidebox', 'vinyl', 'frost', 'mirror', 'shades', 'breach', 'struck', 'whiploop', 'memories', 'memories3d', 'memories5', 'memtunnel', 'cortex', 'cortex2', 'timerewind', 'caseboard')
+LOOPS = ('iris', 'tunnel', 'boltsplit', 'clock', 'rewind', 'slidebox', 'vinyl', 'frost', 'mirror', 'shades', 'breach', 'struck', 'whiploop', 'memories', 'memories3d', 'memories5', 'memtunnel', 'cortex', 'cortex2', 'timerewind', 'caseboard', 'caseboard2')
 
 
-NO_MBLUR = {'futurepaper', 'stutter', 'emblemtrace', 'timestop'}          # transitions that draw their own motion blur (sub-frame averaging would double them)
+NO_MBLUR = {'futurepaper', 'stutter', 'emblemtrace', 'timestop', 'datamosh'}          # transitions that draw their own motion blur (sub-frame averaging would double them)
 _NOMB = set()
 
 
@@ -8340,6 +8679,9 @@ def build_trans():
     elif lp == 'slidebox':
         c = CUTS[-1]; a, end = c - 0.85, c + 0.10
         out.append((a, DUR + 1, lambda t: t_slidebox(t, last, a, end)))
+    elif lp == 'caseboard2':
+        c = CUTS[-1]; a, end = c - 1.27, c + 0.12
+        out.append((a, DUR + 1, lambda t: t_caseboard2(t, last, a, end)))
     elif lp == 'caseboard':
         c = CUTS[-1]; a, end = c - 0.92, c + 0.18
         out.append((a, DUR + 1, lambda t: t_caseboard(t, last, a, end)))
@@ -8417,7 +8759,8 @@ def frame(t):
     for a, b, fn in TRANS:
         if a <= t < b:
             if getattr(_c, 'MBLUR', False) and (a, b) not in _NOMB:   # 180-degree shutter: average two sub-frames
-                d = 0.25 / FPS; f = 0.5 * (fn(max(a, t - d)) + fn(min(b - 1e-4, t + d)))
+                d = 0.25 / FPS; nb = getattr(_c, 'MBLUR_N', 2)          # sub-frames averaged over the open shutter
+                f = sum(fn(min(b - 1e-4, max(a, t + q))) for q in np.linspace(-d, d, nb)) / nb
             else: f = fn(t)
             break
     else:

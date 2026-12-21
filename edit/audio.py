@@ -287,6 +287,53 @@ def rainpatter(dur=0.4):
 
 
 # ---- SFX follow the plan: each transition type has its sound, placed relative to its cut ----
+def _bp(x, lo, hi, o=2): return sg.lfilter(*sg.butter(o, [lo / (SR / 2), hi / (SR / 2)], 'band'), x)
+def _nrm(y): return y / (np.abs(y).max() + 1e-9)
+
+
+def metalslam(dur=1.1):
+    """Two steel doors: a low thud, a bright clang of inharmonic partials, and a rattle."""
+    n = int(dur * SR); u = np.arange(n) / SR; y = np.zeros(n)
+    for f, d, g in ((83, 5, 1.0), (211, 7, .55), (347, 8, .5), (529, 9, .42), (803, 11, .34), (1277, 14, .26), (2113, 19, .18), (3301, 26, .12)): y += g * np.sin(2 * np.pi * f * u + f) * np.exp(-u * d)
+    y += 0.9 * _nrm(_bp(rng.standard_normal(n), 120, 5200)) * np.exp(-u * 38)
+    for t0 in (0.045, 0.085, 0.14): i = int(t0 * SR); y[i:] += 0.22 * _nrm(_bp(rng.standard_normal(n - i), 900, 6000)) * np.exp(-u[:n - i] * 70)
+    return _nrm(y)
+
+
+def lampcreak(dur=0.8):
+    n = int(dur * SR); u = np.arange(n) / SR; f = 420 + 170 * np.sin(2 * np.pi * 1.1 * u) + 30 * np.sin(2 * np.pi * 23 * u); y = sg.sawtooth(2 * np.pi * np.cumsum(f) / SR) * (0.5 + 0.5 * sg.square(2 * np.pi * (38 + 14 * u) * u, 0.3))
+    return _nrm(_bp(y, 600, 3200)) * np.sin(np.pi * np.minimum(1, u / dur)) ** 0.7
+
+
+def scanhum(dur=0.7):
+    n = int(dur * SR); u = np.arange(n) / SR; v = u / dur; y = np.sin(2 * np.pi * np.cumsum(180 + 520 * v) / SR) * 0.6 + np.sin(2 * np.pi * np.cumsum(2 * (182 + 520 * v)) / SR) * 0.35 + 0.25 * _nrm(_bp(rng.standard_normal(n), 2500, 7000))
+    return _nrm(y * (0.75 + 0.25 * np.sin(2 * np.pi * 31 * u))) * np.sin(np.pi * v) ** 0.6
+
+
+def glitch(dur=0.35):
+    n = int(dur * SR); y = np.zeros(n); i = 0
+    while i < n:
+        m = int(rng.uniform(.012, .045) * SR); e = min(n, i + m); k = rng.integers(4); u = np.arange(e - i) / SR
+        y[i:e] = (sg.square(2 * np.pi * rng.uniform(120, 2400) * u) * .6, rng.standard_normal(e - i) * .5, 0 * u, np.round(np.sin(2 * np.pi * rng.uniform(300, 900) * u) * 3) / 3)[k]; i = e
+    return _nrm(_bp(y, 180, 8000, 1))
+
+
+def fanwhirr(dur=0.7):
+    n = int(dur * SR); u = np.arange(n) / SR; v = u / dur; r = 9 + 26 * np.sin(np.pi * v); y = _nrm(_bp(rng.standard_normal(n), 160, 1500)); return y * (0.25 + 0.75 * (0.5 + 0.5 * np.sin(2 * np.pi * np.cumsum(r) / SR)) ** 3) * np.sin(np.pi * v)
+
+
+def liquid(dur=0.7):
+    n = int(dur * SR); u = np.arange(n) / SR; y = 0.4 * _nrm(_bp(rng.standard_normal(n), 220, 1300)) * np.sin(np.pi * u / dur)
+    for _ in range(16): i = int(rng.uniform(0, .8) * n); m = min(n - i, int(.07 * SR)); w = np.arange(m) / SR; f = rng.uniform(260, 760); y[i:i + m] += .5 * np.sin(2 * np.pi * (f * w + f * 5 * w ** 2)) * np.exp(-w * 45)
+    return _nrm(y)
+
+
+def ratchet(dur=0.5, k=11):
+    n = int(dur * SR); y = np.zeros(n)
+    for j in range(k): i = int(n * (j / k) ** 1.35); m = min(n - i, int(.03 * SR)); w = np.arange(m) / SR; y[i:i + m] += (np.sin(2 * np.pi * 2300 * w) + .8 * rng.standard_normal(m)) * np.exp(-w * 190)
+    return _nrm(_bp(y, 500, 8000))
+
+
 def sfx_for(name, c, o, up):
     if name == 'leaf': put(whoosh(0.34, 700, 5200) if up else whoosh(0.34, 5200, 800), c - 0.20, gain=0.085)
     elif name == 'blur': put(whoosh(0.36, 300, 1500, q=0.8), c - 0.18, gain=0.06)
@@ -662,6 +709,26 @@ def sfx_for(name, c, o, up):
         put(downer(0.40), c - 0.38, gain=0.03); put(boom(0.7, 60, 28), c, gain=0.12)
     elif name == 'timerewind':
         put(rewind_whine(0.80), c - 0.80, gain=0.04); put(whoosh(0.8, 4000, 300, peak=0.4), c - 0.80, gain=0.05); put(shimmer(0.5), c - 0.30, gain=0.03)
+    # Kit X (Phantom v2)
+    elif name == 'xrayscan': put(scanhum(0.72), c - 0.42, pan=-0.2, gain=0.10); put(tick(0.06, 1900), c - 0.42, gain=0.08); put(shutter(), c + 0.26, gain=0.10)
+    elif name == 'lampdrop':
+        put(lampcreak(0.95), c - 1.02, pan=-0.35, gain=0.055); put(buzz(0.9), c - 0.98, gain=0.03); put(whoosh(0.75, 250, 1900, q=0.7, peak=0.92), c - 0.70, gain=0.12)
+        put(shutter(), c, gain=0.16); put(boom(1.1, 60, 28), c, gain=0.22); put(lampcreak(0.5), c + 0.10, pan=0.45, gain=0.04)
+    elif name == 'celluloid': put(crackle(0.52), c - 0.30, gain=0.14); put(hiss(0.45), c - 0.18, gain=0.07); put(whoosh(0.4, 300, 1500, q=0.6, peak=0.7), c - 0.24, gain=0.08)
+    elif name == 'halftone': put(ratchet(0.24, 7), c - 0.24, gain=0.10); put(clank(0.25), c, gain=0.10); put(boom(0.35, 120, 55), c, gain=0.13)
+    elif name == 'tileflip': put(ratchet(0.50, 14), c - 0.22, pan=0.2, gain=0.13); put(whoosh(0.5, 900, 3500, peak=0.5), c - 0.22, gain=0.08)
+    elif name == 'bloodrun': put(liquid(0.66), c - 0.34, gain=0.17); put(splat(0.24), c - 0.32, gain=0.13); put(boom(0.4, 85, 38), c, gain=0.10)
+    elif name == 'fanblades': put(fanwhirr(0.66), c - 0.35, gain=0.24); put(clank(0.3), c, gain=0.05)
+    elif name == 'datamosh': put(glitch(0.40), c - 0.17, gain=0.095); put(boom(0.3, 130, 60), c, gain=0.10)
+    elif name == 'steeldoors': put(whoosh(0.18, 200, 1200, q=0.7, peak=0.95), c - 0.17, gain=0.10); put(metalslam(), c, gain=0.30); put(zap(0.2), c + 0.01, gain=0.05); put(whoosh(0.34, 140, 700, q=0.6, peak=0.4), c + 0.10, gain=0.12)
+    elif name == 'thermal': put(beep(1450, 0.06), c - 0.25, gain=0.055); put(beep(1450, 0.06), c - 0.15, gain=0.055); put(whoosh(0.45, 200, 1700, q=0.7, peak=0.55), c - 0.22, gain=0.10); put(beep(2100, 0.10), c + 0.10, gain=0.05)
+    elif name == 'drum': put(ratchet(0.52, 12), c - 0.27, gain=0.14); put(whoosh(0.5, 500, 4200, peak=0.5), c - 0.26, gain=0.11); put(clank(0.35), c + 0.22, gain=0.09)
+    elif name == 'droste': put(whoosh(0.60, 180, 4200, q=0.8, peak=0.6), c - 0.32, gain=0.14); [put(shutter(), c - 0.24 + 0.13 * k_, gain=0.10) for k_ in range(3)]
+    elif name == 'mercury': put(liquid(0.55), c - 0.28, gain=0.10); put(chime(0.9, 620), c - 0.08, gain=0.05); put(shing(0.6), c, gain=0.06)
+    elif name == 'twist': put(whoosh(0.26, 300, 4500, q=1.0, peak=0.95), c - 0.25, gain=0.13); put(whoosh(0.30, 4500, 300, q=1.0, peak=0.05), c, gain=0.12); put(boom(0.4, 90, 40), c, gain=0.12)
+    elif name == 'caseboard2':
+        put(whoosh(0.5, 2600, 350, peak=0.3), c - 1.25, gain=0.10); put(tick(0.06, 700), c - 0.90, gain=0.12); put(tick(0.06, 900), c - 0.78, pan=0.4, gain=0.10)
+        put(whoosh(0.26, 2400, 3800, q=2.2, peak=0.5), c - 0.70, gain=0.06); put(whoosh(0.45, 300, 3200, peak=0.9), c - 0.30, gain=0.11); put(shutter(), c + 0.12, gain=0.12)
     # Dexter kit IX (Phantom)
     elif name == 'lampswing':
         put(buzz(0.6), c - 1.00, gain=0.02); put(whoosh(0.9, 300, 1200, q=0.6, peak=0.9), c - 0.90, pan=-0.4, gain=0.05)
@@ -744,6 +811,12 @@ for line in globals().get('TEXT', []):
         elif kind == 'glitch': put(zap(0.2), tin, gain=0.04)
         elif kind == 'impact': put(boom(0.6, 90, 40), tin, gain=0.045)   # usually stacks with a transition hit on the drop
 
+for st in globals().get('SLASH', []): put(shing(0.35), GRID0 + st * HALF, pan=0.3 if st % 4 else -0.3, gain=0.075); put(whoosh(0.12, 1500, 6000, peak=0.4), GRID0 + st * HALF - 0.03, gain=0.06)
+for tb in globals().get('HEARTBEAT', []): put(heartbeat(), tb, gain=0.16)
+fx *= globals().get('SFX_GAIN', 1.0)
+if globals().get('DUCK', 0):                                      # the music dips a little under the loud effects
+    n_ = int(0.02 * SR); e_ = np.sqrt(sg.lfilter(np.ones(n_) / n_, 1, (fx ** 2).mean(1))); e_ = sg.lfilter([0.0004], [1, -0.9996], np.minimum(1, e_ / 0.10))
+    music = music * (1 - DUCK * np.minimum(1, e_ * 1.6))[:, None]
 mix = music + fx
 fade = int(0.008 * SR); ramp = np.linspace(0, 1, fade)[:, None]
 mix[:fade] *= ramp; mix[-fade:] *= ramp[::-1]

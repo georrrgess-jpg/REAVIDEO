@@ -478,6 +478,31 @@ every bar (config `SILENT`); the kit is the kill room, with Dexter as the phanto
 | `phantom` | the shadows swallow the frame darkest tones first (a red Dark Passenger glow on the edge of the dark), then the next shot returns highlights first | into a shot with strong highlights (a slide held to the light) | 0.40 + 0.40 s |
 | `caseboard` (loop) | the last shot is a print on his case board: the camera pulls back over cork, every shot of the edit pinned with red pushpins and joined by red string, rolls along the string to the first shot's photo and pushes in until it is the frame (string fades as it lands) | loop ending | 0.92 + 0.18 s |
 
+
+**Kit X ("Phantom" v2, `edits/phantom2`, 2026-12-21).** The remake after v1 was asked for "more transitions and graphics and
+just better overall" plus sound effects: 17 shots on the eighth-note grid, a different graphic on every cut, no plain cuts.
+
+| name | what | length |
+|---|---|---|
+| `xrayscan` | a scanner bar sweeps down: X-ray band under it, the next shot developed above it | 0.42 + 0.30 s |
+| `lampdrop` (drop) | an enamel pendant lamp swings in; its cone rakes the face, then bursts open onto the next shot | 1.05 + 0.62 s |
+| `celluloid` | film sticks in the gate, blisters, browns and burns through | 0.30 + 0.26 s |
+| `halftone` | red-and-black ink dots swell, re-form as the next face and sharpen | 0.24 + 0.24 s |
+| `tileflip` | a wall of tiles flips over in a diagonal wave | 0.24 + 0.30 s |
+| `bloodrun` | a thick, lit sheet of blood runs down in fingers and drains off the next shot | 0.34 + 0.32 s |
+| `fanblades` | an industrial fan closes the frame on the beat and thins out again | 0.34 + 0.30 s |
+| `datamosh` | corrupted surveillance feed re-locks as the next shot (`NO_MBLUR`) | 0.18 + 0.24 s |
+| `steeldoors` | steel doors slam on the downbeat (jolt, sparks), then grind open | 0.17 + 0.42 s |
+| `thermal` | heat-camera view blooms from one face into the next | 0.26 + 0.28 s |
+| `drum` | the picture wraps a steel drum and spins through other shots | 0.28 + 0.28 s |
+| `droste` | a dive through red-framed prints nested inside each other | 0.34 + 0.28 s |
+| `mercury` | beads of liquid metal swell, merge and resolve into the next shot | 0.30 + 0.28 s |
+| `twist` | the shot winds into a vortex and unwinds as the next | 0.24 + 0.26 s |
+| `caseboard2` (loop) | cork wall of every shot, red string, a red marker circles the first print, push in | 1.27 + 0.12 s |
+| `fx=['slash']`, `['ghosthit']` | config `SLASH` / `GHOST` steps: a knife-cut slips the picture; a red outline jumps off him | 0.25 s |
+
+New config: `MBLUR_N` (sub-frames per frame; 4 removes ghosting), `SILENT_LEN`, `SFX_GAIN`, `DUCK` (music dips under loud effects), `HEARTBEAT`; a slot's `hold=` allows more than 6 steps.
+
 ## Workflow for a new edit
 
 The user's stored footage is listed in `scenepacks/README.md` (Dexter S1, S2, S4 and mixes; The Flash S1, S2, S3, S5, all seasons, Blitzkrieg; plus a second voidfx reference edit). If `media/scenepacks/` is empty, run `bash scenepacks/fetch.sh [name-filter]` first. Shot lists are already in `scenepacks/catalog/<name>.json`. Choose the pack that matches the character the user asks for, and mix packs of the same show when one pack is too short. Put other inputs (song, new footage) in `media/`, which is gitignored and never committed. Tools need ffmpeg and `pip install numpy scipy opencv-python-headless soundfile`. The face model comes from rea-video's cache, `~/.cache/rea-video/models/face_detection_yunet_2023mar.onnx`. If that file is missing, get it from `https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx`; its sha256 starts with `8f2383e4`.
@@ -531,6 +556,7 @@ To add a new transition: write `t_<name>` in `timeline.py`, register it in `TRAN
 Update this file so the preference sticks. Change the rule and add a dated line to the log below. If a change only applies to one edit, put it in that edit's config instead.
 
 ### Preference log
+- 2026-12-21: Dexter x Phantom v1 feedback: "remake the edit but with more transitions and graphics and just better overall", and add sound effects. Dexter edits on a hard beat want the Remedy density: a different graphic on every cut, graphics on the drum hits, audible sound effects.
 - 2026-11-16: "This edit is adequate, make it a standard": The Flash × Remedy v7 is the speedster standard (`--from remedy`), replacing Still Friends. Its arc of feedback: v1 too sparse -> animate every hit; repeats -> every transition once; polish -> measured smoothing pass; the 0:17 prism -> a real-emblem trace with lightning; a hero lightning strike on the loop.
 - 2026-11-16: Remedy v5: the user asked for the 0:17 prism to become an emblem transition that traces his actual emblem with lightning, smooth and cinematic (`emblemtrace`). Lessons: track the real emblem with a fitted smooth path (per-frame detection jitters); check the source for camera cuts the scene detector misses (a cut to a closer angle mid-shot broke the lock).
 - 2026-11-16: Remedy v3 feedback: "still room for improvement... smooth out transitions, animations". Method that worked for a polish pass: measure every frame-to-frame difference and brightness jump in the render, then even out the outliers (exposure-match strobe frames, keep cut flashes at ~0.10 added light, no white blooms), and make dives one eased (smootherstep) camera move that lands on the beat.
