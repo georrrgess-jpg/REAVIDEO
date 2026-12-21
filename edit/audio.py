@@ -709,6 +709,13 @@ def sfx_for(name, c, o, up):
         put(downer(0.40), c - 0.38, gain=0.03); put(boom(0.7, 60, 28), c, gain=0.12)
     elif name == 'timerewind':
         put(rewind_whine(0.80), c - 0.80, gain=0.04); put(whoosh(0.8, 4000, 300, peak=0.4), c - 0.80, gain=0.05); put(shimmer(0.5), c - 0.30, gain=0.03)
+    # Kit XI (Phantom v3)
+    elif name == 'evflash': put(shutter(), c - 0.01, gain=0.20); put(whoosh(0.5, 5200, 7800, q=3, peak=0.05), c + 0.03, gain=0.035); put(boom(0.4, 90, 40), c, gain=0.12)
+    elif name == 'incision': put(shing(0.6), c - 0.46, pan=0.3, gain=0.09); put(whoosh(0.44, 2600, 4600, q=1.6, peak=0.6), c - 0.44, gain=0.06); put(liquid(0.35), c - 0.04, gain=0.12); put(boom(0.6, 75, 34), c, gain=0.16)
+    elif name == 'sheeting': put(crinkle(0.70), c - 0.36, gain=0.16); put(whoosh(0.6, 500, 2600, peak=0.5), c - 0.34, gain=0.08); put(boom(0.4, 80, 36), c, gain=0.10)
+    elif name == 'bloodbloom': put(liquid(0.85), c - 0.44, gain=0.12); put(downer(0.8), c - 0.42, gain=0.05); put(heartbeat(), c - 0.02, gain=0.16)
+    elif name == 'lightsout': put(tick(0.08, 700), c - 0.25, gain=0.16); put(buzz(0.5), c - 0.12, gain=0.05); put(tick(0.08, 900), c + 0.09, gain=0.14); put(boom(0.5, 60, 30), c + 0.10, gain=0.12)
+    elif name == 'evidencewall': put(whoosh(1.1, 900, 220, q=0.7, peak=0.35), c - 1.85, gain=0.09); put(heartbeat(), c - 1.50, gain=0.13); put(shutter(), c - 1.05, pan=0.3, gain=0.07); put(heartbeat(), c - 0.70, gain=0.15); put(whoosh(0.7, 220, 1500, q=0.7, peak=0.9), c - 0.60, gain=0.09)
     # Kit X (Phantom v2)
     elif name == 'xrayscan': put(scanhum(0.72), c - 0.42, pan=-0.2, gain=0.10); put(tick(0.06, 1900), c - 0.42, gain=0.08); put(shutter(), c + 0.26, gain=0.10)
     elif name == 'lampdrop':

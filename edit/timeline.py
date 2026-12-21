@@ -8481,6 +8481,109 @@ def t_caseboard2(t, A, a, end):
     return f
 
 
+# ==== Kit XI ("Phantom" v3, edits/phantom3): one crime-noir language -- lamplight, blood, steel, plastic, evidence photos ====
+def look_fx(f):
+    """The shared film look: cool shadows, warm highlights, a red halation glow round the lights."""
+    l = np.clip(luma(f), 0, 1)[..., None]; sh = (1 - l) ** 2.2; hi = l ** 1.5
+    f = f * (1 + sh * np.float32([0.16, 0.02, -0.10]) + hi * np.float32([-0.10, 0.0, 0.05]))
+    b = cv2.resize(np.clip(luma(f) - 0.62, 0, 1), (W // 8, H // 8), interpolation=cv2.INTER_AREA); b = cv2.resize(cv2.GaussianBlur(b, (0, 0), 7), (W, H))
+    return f + b[..., None] * np.float32([0.06, 0.12, 0.42])
+
+
+def t_evflash(t, c, A, B, a, b):
+    """Forensic camera flash: the shutter closes on the beat and the next shot comes up as a stark flash photograph,
+    then settles back into colour."""
+    if t < c: return layer(A, t, 1 + 0.03 * clamp((t - a) / (c - a)))
+    e = t - c; f = layer(B, t, 1.07 - 0.07 * eout(e / (b - c))); k = math.exp(-e / 0.10) * (1 - ss(b - 0.08, b, t)); l = luma(f)
+    r = np.hypot((XX - 0.5 * W) / W, (YY - 0.42 * H) / H); ph = np.clip((l * 1.9 + 0.05) * (1.25 - 1.0 * r), 0, 1.05)[..., None] * np.float32([1.02, 1.0, 0.95])
+    return f * (1 - k) + ph * k + 0.30 * math.exp(-e / 0.03) * (1 - r)[..., None]
+
+
+def t_incision(t, c, A, B, a, b):
+    """A surgical blade draws one slow, clean line down the frame; the line fills with red, and on the beat the picture parts along it."""
+    P, Q = np.float64([0.74 * W, -0.06 * H]), np.float64([0.30 * W, 1.08 * H]); v = Q - P; L = np.hypot(*v); d = v / L; n = np.float64([-d[1], d[0]])
+    al = ((XX - P[0]) * d[0] + (YY - P[1]) * d[1]) / L; ac = (XX - P[0]) * n[0] + (YY - P[1]) * n[1]; ac = ac + 5 * np.sin(al * 21) + 3 * np.sin(al * 47 + 1)
+    s = _s5((t - a) / (c - 0.03 - a)) * 1.02; op = _s5((t - (c - 0.05)) / (b - c + 0.05)); g = np.clip((s - al) * 26, 0, 7) * (1 - op) + op * 1.0 * W * (0.75 + 0.35 * np.sin(np.clip(al, 0, 1) * math.pi))
+    Af, Bf = layer(A, t), layer(B, t, 1.10 - 0.10 * op); sd = np.sign(ac); fl = _rm(Af, XX - sd * g * n[0], YY - sd * g * n[1], cv2.INTER_LINEAR); m = 1 - ss(g - 1.5, g + 1.5, np.abs(ac)); m = m * (g > 0.3)
+    e = np.abs(ac) - g; lip = np.exp(-np.clip(e, 0, None) / 13) * (g > 0.3) * (1 - ss(0.75, 1, op)); fl = fl * (1 - 0.75 * lip[..., None]) + lip[..., None] * np.float32([0.02, 0.012, 0.36]) * 0.8
+    ins = Bf * (1 - 0.7 * (np.exp(e / 40) * (1 - op))[..., None]) if op > 0 else 0; ins = lerp(np.float32([0.03, 0.015, 0.40]) * (0.7 + 0.5 * np.exp(-((ac + 2) / 2.0) ** 2))[..., None], ins, ss(0.0, 0.16, op)); f = fl * (1 - m[..., None]) + ins * m[..., None]
+    if s < 1.01:                                                         # the blade: a plain steel scalpel
+        T = P + v * s; h = d * -0.80 + n * 0.60; h /= np.hypot(*h); q = np.float64([-h[1], h[0]]); K = lambda x, y: T + (h * x + q * y) * 1.55; lay = np.zeros((H, W), np.float32); poly = lambda pt, val, im: cv2.fillPoly(im, [np.int32(np.array(pt) * 8)], val, cv2.LINE_AA, 3)
+        pts = [K(0, 0), K(70, -30), K(190, -42), K(270, -36), K(270, 14), K(120, 14), K(40, 8)]; han = [K(262, -30), K(900, -40), K(900, 26), K(262, 12)]; poly(pts, 1.0, lay); poly(han, 1.0, lay)
+        f = f * (1 - 0.55 * _soft(np.roll(lay, (26, 22), (0, 1)), 14)[..., None]); hx = ((XX - T[0]) * h[0] + (YY - T[1]) * h[1]) / 1.55; hy = ((XX - T[0]) * q[0] + (YY - T[1]) * q[1]) / 1.55
+        st = 0.34 + 0.40 * np.exp(-((hy + 26 - 0.03 * hx) / 9) ** 2) + 0.35 * np.exp(-((hx - 150 - 500 * (s - 0.5)) / 45) ** 2) - 0.14 * ss(255, 275, hx) + 0.05 * np.sin(hx / 7) * (hx > 420) * (hx < 640)
+        f = f * (1 - lay[..., None]) + (st * lay)[..., None] * np.float32([1.05, 1.0, 0.94])
+    return f
+
+
+def t_sheeting(t, c, A, B, a, b):
+    """Plastic sheeting is drawn across the lens: folds catch the light and bend the picture, and the next shot is behind it."""
+    u = clamp((t - a) / (b - a)); u = 0.35 * u + 0.65 * _s5(u); xs = lerp(1.12 * W, -1.75 * W, u); n = _noise('sht', 20, 4, 88); n2 = _noise('sht2', 8, 4, 89); x = XX - xs; ed = x + 46 * np.sin(YY / 260 + 3 * u) + 60 * (n - 0.5)
+    m = ss(0, 26, ed) * (1 - ss(1.42 * W, 1.60 * W, ed)); hh = 0.5 * np.sin(x / 58 + n * 11) + 0.32 * np.sin(x / 23 + n * 16 + YY / 300) + 0.9 * n2; hh = cv2.GaussianBlur(np.float32(hh), (0, 0), 3); gx, gy = cv2.Sobel(hh, cv2.CV_32F, 1, 0, scale=0.125), cv2.Sobel(hh, cv2.CV_32F, 0, 1, scale=0.125)
+    isB = ss(0.62 * W, 0.98 * W, ed)[..., None]; Bf = layer(B, t, 1.07 - 0.07 * u); Af = layer(A, t); un = Af * (1 - isB) + Bf * isB; ref = blur(_rm(un, XX + gx * 900, YY + gy * 900, cv2.INTER_LINEAR), 5)
+    sp = np.clip(gx * 22 + 0.25, 0, 1) ** 4 * 0.85 + np.clip(-gx * 24 - 0.05, 0, 1) ** 3 * 0.45; film = ref * 0.72 + (0.085 + sp)[..., None] * np.float32([1.05, 1.0, 0.92]); rim = np.exp(-(np.abs(ed - 14) / 9)) * 0.45
+    return un * (1 - 0.3 * (_soft(m, 24) * (1 - m))[..., None]) * (1 - m[..., None]) + (film + rim[..., None]) * m[..., None]
+
+
+def t_bloodbloom(t, c, A, B, a, b):
+    """Blood opening out in dark water: crimson clouds roll in over the shot, close, and thin away from the next one."""
+    n1, n2, n3 = _noise('bb1', 40, 3, 31), _noise('bb2', 24, 5, 32), _noise('bb3', 9, 5, 33); u = (t - a) / (b - a); w = lambda im, sx, sy: _rm(im, XX + sx, YY + sy, cv2.INTER_LINEAR)
+    q = w(n2, (n1 - 0.5) * 420 + 60 * u, (w(n1, 300, 200) - 0.5) * 420 - 150 * u); d = w(n3, (q - 0.5) * 380, (n1 - 0.5) * 300 - 120 * u); fld = 0.62 * q + 0.38 * d; r = np.hypot((XX - W / 2) / W, (YY - 0.44 * H) / (0.62 * H))
+    k = _s5((t - a) / (c + 0.02 - a)) if t < c else 1 - _s5((t - c - 0.02) / (b - c - 0.02)); den = np.clip((fld + 0.45 * np.minimum(r, 1) - lerp(1.35, -0.05, k)) / 0.42, 0, 1); den = den * den * (3 - 2 * den)
+    im = layer(A, t, 1 + 0.06 * u) if t < c - 0.03 else layer(B, t, 1.08 - 0.08 * u) if t > c + 0.05 else lerp(layer(A, t, 1 + 0.06 * u), layer(B, t, 1.08 - 0.08 * u), ss(c - 0.03, c + 0.05, t))
+    tr = np.exp(-den[..., None] * np.float32([5.2, 5.6, 1.5])); body = (0.35 + 0.75 * d)[..., None] * np.float32([0.018, 0.008, 0.34]); return im * tr + body * den[..., None]
+
+
+def t_lightsout(t, c, A, B, a, b):
+    """The lamp cuts out, stutters, and comes back on over the next shot, warm light spreading from above."""
+    if t < c: u = (t - a) / (c - a); k = (1 - ss(0.0, 0.18, u)) + 0.65 * ss(0.30, 0.36, u) * (1 - ss(0.46, 0.55, u)); return layer(A, t) * (0.17 + 0.83 * min(1, k))
+    e = t - c; k = 0.9 * math.exp(-((e - 0.03) / 0.025) ** 2) + ss(0.05, 0.14, e); k = min(1, k); d = np.hypot((XX - 0.5 * W) / W, (YY + 0.05 * H) / H); wm = (1 - ss(0.16, b - c, e)); pool = np.exp(-(d / 0.62) ** 2)[..., None] * np.float32([0.80, 0.95, 1.10]) * 1.35
+    return layer(B, t, 1.06 - 0.06 * eout(e / (b - c))) * (0.17 + 0.83 * k) * (1 - wm + wm * pool)
+
+
+def _wall():
+    if 'wall' in _K4: return _K4['wall']
+    n = len(SHOTS); rg = np.random.default_rng(31); th = [cv2.resize(layer(k, lerp(s['start'], s['end'], 0.45)), (W // 2, H // 2), interpolation=cv2.INTER_AREA) for k, s in enumerate(SHOTS)]
+    cl = [(x, y) for y in range(-2, 4) for x in range(-2, 5) if (x, y) not in ((0, 0), (2, 1))]; cl.sort(key=lambda q: math.hypot(q[0] - 1, (q[1] - 0.5) * 1.35)); pos = {}
+    for j, q in enumerate([(0, 0), (2, 1)] + cl[:30]): pos[j] = (q[0] * 1.42 * W + rg.normal(0, 0.05) * W * (j > 1), q[1] * 1.30 * H + rg.normal(0, 0.035) * H * (j > 1) + (0.10 * H if q[0] % 2 else 0), float(rg.uniform(-4.5, 4.5)))
+    ids = [n - 1, 0] + [1 + (3 * j) % (n - 2) for j in range(30)]; sp = 1024; nm = lambda q: (q - q.mean()) / q.std(); g, g2 = nm(_wblur(rg.random((sp, sp)).astype(np.float32), 1.6)), nm(_wblur(rg.random((sp, sp)).astype(np.float32), 14))
+    ck = np.clip(0.42 + 0.075 * g + 0.05 * g2 - 0.20 * (g > 1.9), 0.06, 1)[..., None] * np.float32([0.19, 0.31, 0.45]); _K4['wall'] = (th, pos, ids, ck.astype(np.float32)); return _K4['wall']
+
+
+def t_evidencewall(t, A, a, end):
+    """Loop: the shot is a print on an evidence wall in a dark room. One unbroken 3-D camera move under a single lamp:
+    back off the print, drift along the red string with the wall in perspective and the far prints out of focus, and settle
+    into the first shot."""
+    if t >= end: return layer(0, t - DUR)
+    th, pos, ids, ck = _wall(); u = clamp((t - a) / (end - a)); e = _s5(u) * 0.75 + u * u * (3 - 2 * u) * 0.25; w = _s5((u - 0.12) / 0.80); hump = math.sin(math.pi * e) ** 1.25; p0, p1 = pos[0], pos[1]; cx, cy = lerp(p0[0], p1[0], w), lerp(p0[1], p1[1], w)
+    F = 1.25 * H; Z = F * math.exp(1.22 * hump); yaw, pit, rol = math.radians(-27) * hump, math.radians(13) * hump, math.radians(-lerp(p0[2], p1[2], w) - 3.0 * hump)
+    cyw, syw, cp, sp_, cr, sr = math.cos(yaw), math.sin(yaw), math.cos(pit), math.sin(pit), math.cos(rol), math.sin(rol); Ry = np.float64([[cyw, 0, syw], [0, 1, 0], [-syw, 0, cyw]]); Rx = np.float64([[1, 0, 0], [0, cp, -sp_], [0, sp_, cp]]); Rz = np.float64([[cr, -sr, 0], [sr, cr, 0], [0, 0, 1]]); R = Rx @ Ry @ Rz
+    Kc = np.float64([[F, 0, W / 2], [0, F, H / 2], [0, 0, 1]]); tv = R @ np.float64([-cx, -cy, 0]) + np.float64([0, 0, Z]); Hb = Kc @ np.stack([R[:, 0], R[:, 1], tv], 1); Hi = np.linalg.inv(Hb); q = Hi[2, 0] * XX + Hi[2, 1] * YY + Hi[2, 2]; bx, by = ((Hi[0, 0] * XX + Hi[0, 1] * YY + Hi[0, 2]) / q).astype(np.float32), ((Hi[1, 0] * XX + Hi[1, 1] * YY + Hi[1, 2]) / q).astype(np.float32)
+    f = _rm(ck, (bx / 3.0) % 1023, (by / 3.0) % 1023, cv2.INTER_LINEAR); pr = lambda pt: cv2.perspectiveTransform(np.float64(pt).reshape(-1, 1, 2), Hb).reshape(-1, 2); bd = np.float64([[-52, -52], [W + 52, -52], [W + 52, H + 170], [-52, H + 170]]); pins = {}
+    for j in list(range(len(pos) - 1, 1, -1)) + [0, 1]:
+        ox, oy, r_ = pos[j]; ca, sa = math.cos(math.radians(r_)), math.sin(math.radians(r_)); Al = np.float64([[ca, -sa, ox - ca * W / 2 + sa * H / 2], [sa, ca, oy - sa * W / 2 - ca * H / 2], [0, 0, 1]]); pins[j] = Al[:2] @ np.float64([W / 2, -14, 1]); wz = (Hb @ np.float64([ox, oy, 1]))[2]
+        if wz < 0.1 * F: continue
+        qd = pr((np.c_[bd, np.ones(4)] @ Al.T)[:, :2]).astype(np.float32)
+        if qd[:, 0].max() < 0 or qd[:, 0].min() > W or qd[:, 1].max() < 0 or qd[:, 1].min() > H: continue
+        z = F / wz; m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.int32(np.clip(qd, -9000, 9000) * 8)], 1.0, cv2.LINE_AA, 3); f = f * (1 - 0.65 * _soft(np.roll(m, (int(40 * z), int(24 * z)), (0, 1)), 18)[..., None]) * (1 - m[..., None]) + m[..., None] * np.float32([0.70, 0.77, 0.80])
+        im = layer(len(SHOTS) - 1, t) if j == 0 and u < 0.5 else layer(0, t - DUR) if j == 1 else th[ids[j]]; sc = W / im.shape[1]; Hp = Hb @ Al @ np.diag([sc, sc, 1.0]); mi = cv2.warpPerspective(np.ones(im.shape[:2], np.float32), Hp, (W, H))[..., None]; f = f * (1 - mi) + cv2.warpPerspective(np.ascontiguousarray(im, np.float32), Hp, (W, H))
+    far = ss(0.10, 0.45, hump)
+    if far > 0.01:
+        st = np.zeros((H, W), np.float32); nb = sorted(pos, key=lambda j: pos[j][0] + 0.6 * pos[j][1])
+        for i_, j_ in [(0, 1)] + [(nb[k], nb[k + 3]) for k in range(0, len(nb) - 3, 4)]:
+            v = np.linspace(0, 1, 26)[:, None]; g = (pins[i_] + pins[j_]) / 2 + np.float64([0, 90]); c3 = (1 - v) ** 2 * pins[i_] + 2 * v * (1 - v) * g + v * v * pins[j_]
+            if ((np.c_[c3, np.ones(26)] @ Hb[2]) < 0.1 * F).any(): continue
+            cv2.polylines(st, [np.int32(np.clip(pr(c3), -9000, 9000) * 8)], False, 1.0 if (i_, j_) == (0, 1) else 0.55, 7 if (i_, j_) == (0, 1) else 3, cv2.LINE_AA, 3)
+        f = f * (1 - 0.5 * np.roll(st, (12, 7), (0, 1))[..., None] * far); f = f * (1 - st[..., None] * far) + st[..., None] * np.float32([0.07, 0.05, 0.66]) * far
+        for j, p_ in pins.items():
+            wz = (Hb @ np.float64([p_[0], p_[1], 1]))[2]
+            if wz < 0.1 * F: continue
+            x_, y_ = pr(p_)[0]; r = max(3, int(36 * F / wz))
+            if -60 < x_ < W + 60 and -60 < y_ < H + 60: cv2.circle(f, (int(x_), int(y_)), r, (0.07, 0.05, 0.60), -1, cv2.LINE_AA); cv2.circle(f, (int(x_ - r * 0.3), int(y_ - r * 0.35)), max(1, r // 3), (0.60, 0.64, 0.95), -1, cv2.LINE_AA)
+    dep = 1 / np.maximum(np.abs(q), 1e-6); dep = dep / dep[H // 2, W // 2]; co = np.clip(np.abs(np.log(dep)) * 3.2 - 0.12, 0, 1)[..., None] * hump; f = f * (1 - co) + cv2.GaussianBlur(np.float32(f), (0, 0), 9) * co
+    lt = np.exp(-(np.hypot(bx - cx, (by - cy) * 0.75) / (1.55 * W)) ** 2)[..., None] * np.float32([0.88, 0.98, 1.10]) * 1.25 + 0.05; return f * (1 - hump + hump * lt)
+
+
 TRANSITIONS = {
     'cut':       (lambda c, o: (c, c), None),
     'leaf':      (lambda c, o: (c - .15, c + .15), lambda t, c, A, B, o: t_leaf(t, c, A, B, o.get('ang', -38), o.get('seed', 3))),
@@ -8614,6 +8717,12 @@ TRANSITIONS = {
     'flowwhip':  (lambda c, o: (c - .18, c + .18), lambda t, c, A, B, o: t_flowwhip(t, c, A, B, c - .18, c + .18)),
     'boltfollow': (lambda c, o: (c - .30, c + .30), lambda t, c, A, B, o: t_boltfollow(t, c, A, B, c - .30, c + .30)),
     'timestop':  (lambda c, o: (c - o.get('hold', .382), c + .20), lambda t, c, A, B, o: t_timestop(t, c, A, B, c - o.get('hold', .382), c + .20)),
+    # Kit XI (Phantom v3)
+    'evflash': (lambda c, o: (c - 0.08, c + 0.40), lambda t, c, A, B, o: t_evflash(t, c, A, B, c - 0.08, c + 0.40)),
+    'incision': (lambda c, o: (c - 0.46, c + 0.34), lambda t, c, A, B, o: t_incision(t, c, A, B, c - 0.46, c + 0.34)),
+    'sheeting': (lambda c, o: (c - 0.36, c + 0.36), lambda t, c, A, B, o: t_sheeting(t, c, A, B, c - 0.36, c + 0.36)),
+    'bloodbloom': (lambda c, o: (c - 0.46, c + 0.44), lambda t, c, A, B, o: t_bloodbloom(t, c, A, B, c - 0.46, c + 0.44)),
+    'lightsout': (lambda c, o: (c - 0.26, c + 0.44), lambda t, c, A, B, o: t_lightsout(t, c, A, B, c - 0.26, c + 0.44)),
     # Kit X (Phantom v2)
     'xrayscan': (lambda c, o: (c - 0.42, c + 0.30), lambda t, c, A, B, o: t_xrayscan(t, c, A, B, c - 0.42, c + 0.30)),
     'lampdrop': (lambda c, o: (c - 1.05, c + 0.62), lambda t, c, A, B, o: t_lampdrop(t, c, A, B, c - 1.05, c + 0.62)),
@@ -8649,7 +8758,7 @@ TRANSITIONS = {
 }
 
 
-LOOPS = ('iris', 'tunnel', 'boltsplit', 'clock', 'rewind', 'slidebox', 'vinyl', 'frost', 'mirror', 'shades', 'breach', 'struck', 'whiploop', 'memories', 'memories3d', 'memories5', 'memtunnel', 'cortex', 'cortex2', 'timerewind', 'caseboard', 'caseboard2')
+LOOPS = ('iris', 'tunnel', 'boltsplit', 'clock', 'rewind', 'slidebox', 'vinyl', 'frost', 'mirror', 'shades', 'breach', 'struck', 'whiploop', 'memories', 'memories3d', 'memories5', 'memtunnel', 'cortex', 'cortex2', 'timerewind', 'caseboard', 'caseboard2', 'evidencewall')
 
 
 NO_MBLUR = {'futurepaper', 'stutter', 'emblemtrace', 'timestop', 'datamosh'}          # transitions that draw their own motion blur (sub-frame averaging would double them)
@@ -8679,6 +8788,9 @@ def build_trans():
     elif lp == 'slidebox':
         c = CUTS[-1]; a, end = c - 0.85, c + 0.10
         out.append((a, DUR + 1, lambda t: t_slidebox(t, last, a, end)))
+    elif lp == 'evidencewall':
+        c = CUTS[-1]; a, end = c - 1.90, c + 0.12
+        out.append((a, DUR + 1, lambda t: t_evidencewall(t, last, a, end)))
     elif lp == 'caseboard2':
         c = CUTS[-1]; a, end = c - 1.27, c + 0.12
         out.append((a, DUR + 1, lambda t: t_caseboard2(t, last, a, end)))
@@ -8765,5 +8877,6 @@ def frame(t):
             break
     else:
         f = layer(base_index(t), t)
+    if getattr(_c, 'LOOK', False): f = look_fx(f)
     f = letterbox(f, t)
     return typo.overlay(f, t, getattr(_c, 'TEXT', None), W, H)
