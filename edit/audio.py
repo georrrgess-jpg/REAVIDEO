@@ -709,6 +709,9 @@ def sfx_for(name, c, o, up):
         put(downer(0.40), c - 0.38, gain=0.03); put(boom(0.7, 60, 28), c, gain=0.12)
     elif name == 'timerewind':
         put(rewind_whine(0.80), c - 0.80, gain=0.04); put(whoosh(0.8, 4000, 300, peak=0.4), c - 0.80, gain=0.05); put(shimmer(0.5), c - 0.30, gain=0.03)
+    # Kit XII (Phantom v4)
+    elif name == 'trackwall': put(whoosh(0.60, 180, 1500, q=0.7, peak=0.5), c - 0.29, pan=0.0, gain=0.16); put(boom(0.45, 70, 32), c, gain=0.12)
+    elif name == 'roomturn': put(whoosh(0.62, 300, 2300, q=0.8, peak=0.5), c - 0.30, gain=0.14); put(boom(0.45, 80, 36), c, gain=0.11)
     # Kit XI (Phantom v3)
     elif name == 'evflash': put(shutter(), c - 0.01, gain=0.20); put(whoosh(0.5, 5200, 7800, q=3, peak=0.05), c + 0.03, gain=0.035); put(boom(0.4, 90, 40), c, gain=0.12)
     elif name == 'incision': put(shing(0.6), c - 0.46, pan=0.3, gain=0.09); put(whoosh(0.44, 2600, 4600, q=1.6, peak=0.6), c - 0.44, gain=0.06); put(liquid(0.35), c - 0.04, gain=0.12); put(boom(0.6, 75, 34), c, gain=0.16)
@@ -785,6 +788,19 @@ def sfx_for(name, c, o, up):
         put(whoosh(0.09, 2500, 500, q=3, peak=0.5, sweep_pan=False), a_ + 0.48, gain=0.08); put(whoosh(0.11, 500, 3000, q=3, peak=0.5, sweep_pan=False), a_ + 0.57, gain=0.08)
         put(whoosh(0.25, 400, 4000, peak=0.9), c - 0.15, gain=0.06)
 
+
+for s in SHOTS:                                                   # the set-up graphics have their own small sounds
+    if 'setup' not in s.get('fx', ()): continue
+    c, o_ = s['end'], s.get('out')
+    if o_ == 'evflash': put(tick(0.05, 2600), c - 0.27, gain=0.09); put(tick(0.05, 2600), c - 0.19, gain=0.09); put(whoosh(0.4, 900, 1500, q=4, peak=0.5, sweep_pan=False), c - 0.80, gain=0.02)
+    elif o_ == 'incision': [put(tick(0.03, 1300), c - 1.03 + 0.075 * k_, pan=0.2, gain=0.045) for k_ in range(7)]
+    elif o_ == 'bodybag': put(zipper(0.45), c - 0.93, gain=0.07)
+    elif o_ == 'bloodrun': put(liquid(0.7), c - 0.95, gain=0.05)
+    elif o_ == 'sheeting': put(crinkle(0.55), c - 0.95, pan=0.6, gain=0.06)
+    elif o_ == 'bloodbloom': put(pluck(330, 0.4), c - 0.62, gain=0.10); put(splat(0.1), c - 0.62, gain=0.05)
+    elif o_ == 'phantom': put(wind(0.9), c - 1.05, gain=0.05)
+    elif o_ == 'lightsout': put(buzz(0.65), c - 0.68, gain=0.06)
+    elif o_ == 'evidencewall': put(whoosh(0.40, 2100, 3600, q=2.2, peak=0.5), c - 2.40, gain=0.07)
 
 for i, s in enumerate(SHOTS):
     o = s.get('out_opts', {}); name = s.get('out', 'cut'); c = CUTS[i + 1]

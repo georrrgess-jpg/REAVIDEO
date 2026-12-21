@@ -109,6 +109,9 @@ def layer(i, t, ez=1.0):
         elif name == 'slabhit': f = slabhit_fx(f, t, s)
         elif name == 'gapsplit': f = gapsplit_fx(f, t, s)
         elif name == 'flicker': f = flicker_fx(f, t, s)
+        elif name == 'cam': f = cam_fx(f, i, t, s)
+        elif name == 'motes': f = motes_fx(f, i, t, s)
+        elif name == 'setup': f = setup_fx(f, i, t, s)
         elif name == 'slash': f = slash_fx(f, i, t, s)
         elif name == 'ghosthit': f = ghosthit_fx(f, i, t, s)
         elif name == 'emblempulse': f = emblempulse_fx(f, i, t, s)
@@ -8541,12 +8544,33 @@ def t_lightsout(t, c, A, B, a, b):
     return layer(B, t, 1.06 - 0.06 * eout(e / (b - c))) * (0.17 + 0.83 * k) * (1 - wm + wm * pool)
 
 
+def _papers():
+    if 'pap' in _K4: return _K4['pap']
+    rg = np.random.default_rng(44); out = []
+    for k in range(5):
+        g = np.full((960, 540), 0.80, np.float32) + 0.05 * (cv2.resize(rg.random((60, 34)).astype(np.float32), (540, 960)) - 0.5); im = g[..., None] * np.float32([0.74, 0.90, 1.0]); m = np.zeros((960, 540), np.float32); r = np.zeros((960, 540), np.float32)
+        if k in (0, 3):                                                  # ruled notes in an unreadable hand
+            for y in range(110, 900, 46): cv2.line(im, (40, y), (500, y), (0.62, 0.60, 0.52), 1, cv2.LINE_AA)
+            for y in range(104, 880, 46):
+                x = 52.0; pt = []
+                while x < rg.uniform(330, 490): pt.append((x, y - rg.uniform(0, 24))); x += rg.uniform(4, 9)
+                cv2.polylines(m, [np.int32(np.array(pt) * 8)], False, 1.0, 2, cv2.LINE_AA, 3)
+            cv2.ellipse(r, (270, int(rg.uniform(300, 600))), (225, 40), -2, 0, 350, 1.0, 5, cv2.LINE_AA)
+        elif k in (1, 4):                                                # a street plan with a marked spot
+            for _ in range(15): a_ = rg.uniform(0, 540), rg.uniform(0, 960); an = rg.choice([0.12, 1.69]) + rg.normal(0, .05); cv2.line(m, (int(a_[0] - 900 * math.cos(an)), int(a_[1] - 900 * math.sin(an))), (int(a_[0] + 900 * math.cos(an)), int(a_[1] + 900 * math.sin(an))), 0.55, int(rg.choice([2, 2, 5])), cv2.LINE_AA)
+            cv2.circle(r, (300, 430), 58, 1.0, 7, cv2.LINE_AA); cv2.line(r, (275, 405), (325, 455), 1.0, 7, cv2.LINE_AA); cv2.line(r, (325, 405), (275, 455), 1.0, 7, cv2.LINE_AA)
+        else:                                                            # a whorl of ridges
+            yy, xx = np.mgrid[0:960, 0:540].astype(np.float32); q = np.hypot((xx - 270) / 1.0, (yy - 470) / 1.35) + 16 * np.sin(np.arctan2(yy - 470, xx - 270) * 2 + yy / 90); m = ss(0.1, 0.6, np.sin(q / 5.2)) * (1 - ss(185, 225, np.hypot(xx - 270, (yy - 470) / 1.4))) * (0.6 + 0.4 * cv2.resize(rg.random((120, 68)).astype(np.float32), (540, 960)))
+        im = im * (1 - 0.82 * m[..., None]) ; out.append(np.float32(im * (1 - r[..., None]) + r[..., None] * np.float32([0.10, 0.07, 0.72])))
+    _K4['pap'] = out; return out
+
+
 def _wall():
     if 'wall' in _K4: return _K4['wall']
     n = len(SHOTS); rg = np.random.default_rng(31); th = [cv2.resize(layer(k, lerp(s['start'], s['end'], 0.45)), (W // 2, H // 2), interpolation=cv2.INTER_AREA) for k, s in enumerate(SHOTS)]
     cl = [(x, y) for y in range(-2, 4) for x in range(-2, 5) if (x, y) not in ((0, 0), (2, 1))]; cl.sort(key=lambda q: math.hypot(q[0] - 1, (q[1] - 0.5) * 1.35)); pos = {}
     for j, q in enumerate([(0, 0), (2, 1)] + cl[:30]): pos[j] = (q[0] * 1.42 * W + rg.normal(0, 0.05) * W * (j > 1), q[1] * 1.30 * H + rg.normal(0, 0.035) * H * (j > 1) + (0.10 * H if q[0] % 2 else 0), float(rg.uniform(-4.5, 4.5)))
-    ids = [n - 1, 0] + [1 + (3 * j) % (n - 2) for j in range(30)]; sp = 1024; nm = lambda q: (q - q.mean()) / q.std(); g, g2 = nm(_wblur(rg.random((sp, sp)).astype(np.float32), 1.6)), nm(_wblur(rg.random((sp, sp)).astype(np.float32), 14))
+    ids = [n - 1, 0] + [(-1 - (j // 4) % 5) if j % 4 == 2 else 1 + (3 * j) % (n - 2) for j in range(30)]; sp = 1024; nm = lambda q: (q - q.mean()) / q.std(); g, g2 = nm(_wblur(rg.random((sp, sp)).astype(np.float32), 1.6)), nm(_wblur(rg.random((sp, sp)).astype(np.float32), 14))
     ck = np.clip(0.42 + 0.075 * g + 0.05 * g2 - 0.20 * (g > 1.9), 0.06, 1)[..., None] * np.float32([0.19, 0.31, 0.45]); _K4['wall'] = (th, pos, ids, ck.astype(np.float32)); return _K4['wall']
 
 
@@ -8566,7 +8590,11 @@ def t_evidencewall(t, A, a, end):
         qd = pr((np.c_[bd, np.ones(4)] @ Al.T)[:, :2]).astype(np.float32)
         if qd[:, 0].max() < 0 or qd[:, 0].min() > W or qd[:, 1].max() < 0 or qd[:, 1].min() > H: continue
         z = F / wz; m = np.zeros((H, W), np.float32); cv2.fillPoly(m, [np.int32(np.clip(qd, -9000, 9000) * 8)], 1.0, cv2.LINE_AA, 3); f = f * (1 - 0.65 * _soft(np.roll(m, (int(40 * z), int(24 * z)), (0, 1)), 18)[..., None]) * (1 - m[..., None]) + m[..., None] * np.float32([0.70, 0.77, 0.80])
-        im = layer(len(SHOTS) - 1, t) if j == 0 and u < 0.5 else layer(0, t - DUR) if j == 1 else th[ids[j]]; sc = W / im.shape[1]; Hp = Hb @ Al @ np.diag([sc, sc, 1.0]); mi = cv2.warpPerspective(np.ones(im.shape[:2], np.float32), Hp, (W, H))[..., None]; f = f * (1 - mi) + cv2.warpPerspective(np.ascontiguousarray(im, np.float32), Hp, (W, H))
+        im = layer(len(SHOTS) - 1, t) if j == 0 and u < 0.5 else layer(0, t - DUR) if j == 1 else _papers()[-1 - ids[j]] if ids[j] < 0 else th[ids[j]]; sc = W / im.shape[1]; Hp = Hb @ Al @ np.diag([sc, sc, 1.0]); mi = cv2.warpPerspective(np.ones(im.shape[:2], np.float32), Hp, (W, H))[..., None]; f = f * (1 - mi) + cv2.warpPerspective(np.ascontiguousarray(im, np.float32), Hp, (W, H))
+        if hump > 0.02 and ids[j] >= 0:                                  # light slides over the glossy print; tape on some corners
+            gl = np.exp(-((bx - ox + 0.45 * (by - oy) + (900 - 2300 * u) + 160 * (j % 3)) / 210) ** 2); f = f + (gl[..., None] * mi) * 0.17 * hump
+            if j % 3 == 2:
+                for cx_, cy_, an in ((-40, 20, -0.7), (W + 40, H + 100, -0.7)): e1, e2 = np.float64([math.cos(an), math.sin(an)]) * 190, np.float64([-math.sin(an), math.cos(an)]) * 62; tp = np.float64([[cx_, cy_]]) + np.float64([e1 + e2, -e1 + e2, -e1 - e2, e1 - e2]); tq = pr((np.c_[tp, np.ones(4)] @ Al.T)[:, :2]); tm = np.zeros((H, W), np.float32); cv2.fillPoly(tm, [np.int32(np.clip(tq, -9000, 9000) * 8)], 1.0, cv2.LINE_AA, 3); f = f * (1 - 0.45 * tm[..., None]) + tm[..., None] * np.float32([0.30, 0.42, 0.47]) * 0.62
     far = ss(0.10, 0.45, hump)
     if far > 0.01:
         st = np.zeros((H, W), np.float32); nb = sorted(pos, key=lambda j: pos[j][0] + 0.6 * pos[j][1])
@@ -8581,7 +8609,107 @@ def t_evidencewall(t, A, a, end):
             x_, y_ = pr(p_)[0]; r = max(3, int(36 * F / wz))
             if -60 < x_ < W + 60 and -60 < y_ < H + 60: cv2.circle(f, (int(x_), int(y_)), r, (0.07, 0.05, 0.60), -1, cv2.LINE_AA); cv2.circle(f, (int(x_ - r * 0.3), int(y_ - r * 0.35)), max(1, r // 3), (0.60, 0.64, 0.95), -1, cv2.LINE_AA)
     dep = 1 / np.maximum(np.abs(q), 1e-6); dep = dep / dep[H // 2, W // 2]; co = np.clip(np.abs(np.log(dep)) * 3.2 - 0.12, 0, 1)[..., None] * hump; f = f * (1 - co) + cv2.GaussianBlur(np.float32(f), (0, 0), 9) * co
-    lt = np.exp(-(np.hypot(bx - cx, (by - cy) * 0.75) / (1.55 * W)) ** 2)[..., None] * np.float32([0.88, 0.98, 1.10]) * 1.25 + 0.05; return f * (1 - hump + hump * lt)
+    swy = 0.30 * W * math.sin(4.2 * u + 0.6) * hump; f = motes_fx(np.float32(f), 0, t, SHOTS[0]) * hump + f * (1 - hump) if hump > 0.05 else f; lt = np.exp(-(np.hypot(bx - cx - swy, (by - cy) * 0.75) / (1.55 * W)) ** 2)[..., None] * np.float32([0.88, 0.98, 1.10]) * 1.25 + 0.05; return f * (1 - hump + hump * lt)
+
+
+# ==== Kit XII ("Phantom" v4): graphics that set up each transition, and camera moves that carry the cut ====
+def cam_fx(f, i, t, s):
+    """An operated camera inside the shot: s['cam'] = (x0, y0, zoom0, roll0, x1, y1, zoom1, roll1), offsets in % of frame, plus a faint hand-held drift."""
+    x0, y0, z0, r0, x1, y1, z1, r1 = s['cam']; u = (t - s['start']) / (s['end'] - s['start']); u = min(1.45, max(-0.45, u)); u = u + 0.10 * math.sin(2 * math.pi * min(1, max(0, u)))
+    z = max(1.045, lerp(z0, z1, u)); hx, hy, hr = 2.6 * math.sin(2.3 * t + i), 3.4 * math.sin(1.7 * t + 2 * i), 0.14 * math.sin(1.3 * t + i); mx, my = (z - 1) * W * 0.46, (z - 1) * H * 0.46
+    M = cv2.getRotationMatrix2D((W / 2, 0.45 * H), lerp(r0, r1, u) + hr, z + 0.016 * abs(lerp(r0, r1, u))); M[0, 2] -= min(mx, max(-mx, lerp(x0, x1, u) * W / 100 + hx)); M[1, 2] -= min(my, max(-my, lerp(y0, y1, u) * H / 100 + hy))
+    return cv2.warpAffine(f, M, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+
+
+def motes_fx(f, i, t, s):
+    """Dust hanging in the light: three depths of soft specks that drift and parallax against the camera move."""
+    rg = np.random.default_rng(70 + i); q = np.zeros((H // 4, W // 4), np.float32); c = s.get('cam', (0,) * 8); u = (t - s['start']) / (s['end'] - s['start'])
+    for k in range(34):
+        d = rg.uniform(0.4, 2.2); x = (rg.uniform(0, W) + (rg.normal(0, 26) * t) - d * u * (c[4] - c[0]) * 20) % W; y = (rg.uniform(0, H) - 22 * d * t - d * u * (c[5] - c[1]) * 20) % H; cv2.circle(q, (int(x / 4 * 16), int(y / 4 * 16)), int((0.5 + 1.1 * d) * 16), float(rg.uniform(0.10, 0.34) / d), -1, cv2.LINE_AA, 4)
+    q = cv2.resize(cv2.GaussianBlur(q, (0, 0), 0.9), (W, H)); return f + (q * (0.25 + 1.3 * _soft(luma(f), 60)))[..., None] * np.float32([0.75, 0.92, 1.0])
+
+
+def _ink(pts, w, m=None):
+    m = np.zeros((H, W), np.float32) if m is None else m
+    if len(pts) > 1: cv2.polylines(m, [np.int32(np.clip(np.array(pts), -9000, 9000) * 8)], False, 1.0, w, cv2.LINE_AA, 3)
+    return m
+
+
+def setup_fx(f, i, t, s):
+    """What the next transition is made of appears in the shot first, and leads into it."""
+    o, d = s.get('out'), s['end'] - t
+    if d < -0.01: return f
+    if o == 'evflash' and d < 0.86:                                      # the camera finds him: focus frame closes in and locks
+        k = 1 - d / 0.86; lm = _landmarks(i, int(round((PRE + s['end'] - 0.45 - s['start']) * FPS))); cx, cy = ((lm[0][0] + lm[1][0]) / 2, (lm[0][1] + lm[1][1]) / 2 + 60) if lm is not None else (W / 2, 0.42 * H)
+        hunt = 5 * abs(math.sin(9 * k)) * (1 - ss(0.45, 0.72, k)); f = blur(f, hunt); g = lerp(520, 300, eout(k / 0.7)); lock = ss(0.70, 0.74, k); m = np.zeros((H, W), np.float32)
+        for sx in (-1, 1):
+            for sy in (-1, 1): _ink([(cx + sx * g, cy + sy * (g * 1.15 - 90)), (cx + sx * g, cy + sy * g * 1.15), (cx + sx * (g - 90), cy + sy * g * 1.15)], 5, m)
+        _ink([(cx - 22, cy), (cx + 22, cy)], 3, m); _ink([(cx, cy - 22), (cx, cy + 22)], 3, m); a = ss(0, 0.12, k) * (1 if lock < 0.5 else 0.85 + 0.15 * math.cos(60 * k)); col = lerp(np.float32([0.92, 0.95, 0.96]), np.float32([0.16, 0.14, 1.25]), lock)
+        return f * (1 - 0.8 * a * m[..., None]) + (m[..., None] * 0.85 + _soft(m, 9)[..., None] * 0.35) * col * a
+    if o == 'incision' and d < 1.05:                                     # a surgeon's marker dashes the line the blade will take
+        k = eout((1.05 - d) / 0.55); P, Q = np.float64([0.74 * W, -0.06 * H]), np.float64([0.30 * W, 1.08 * H]); v = Q - P; L = np.hypot(*v); n = np.float64([-v[1], v[0]]) / L; m = np.zeros((H, W), np.float32)
+        for j in range(30):
+            a0 = j / 30 + 0.004
+            if a0 > k: break
+            q = [P + v * al + n * -(5 * math.sin(al * 21) + 3 * math.sin(al * 47 + 1)) for al in np.linspace(a0, min(k, a0 + 0.020), 5)]; _ink(q, 9, m)
+            if j % 5 == 3: _ink([q[2] - n * 34, q[2] + n * 34], 7, m)
+        tx = 0.72 + 0.28 * _noise('ink', 3, 3, 15); return f * (1 - (m * tx * 0.88)[..., None] * np.float32([0.45, 0.88, 0.75])) + (m * tx)[..., None] * np.float32([0.10, 0.015, 0.05])
+    if o == 'bodybag' and d < 0.95:                                      # zip teeth close up the frame from below
+        y = lerp(H * 1.03, -30, _s5((0.95 - d) / 0.62)); m = np.zeros((H, W), np.float32)
+        for yy in range(0, H, 16):
+            if yy < y: continue
+            x0 = W / 2 + (yy - H / 2) * 0.06; e = 34 * max(0, 1 - (yy - y) / 170); cv2.rectangle(m, (int(x0 - 9 - e), yy), (int(x0 + 1 - e), yy + 8), 1.0, -1); cv2.rectangle(m, (int(x0 - 1 + e), yy + 8), (int(x0 + 9 + e), yy + 15), 1.0, -1)
+        r = np.exp(-(np.abs(XX - W / 2 - (YY - H / 2) * 0.06) / 26)) * (YY > y); f = f * (1 - 0.6 * r[..., None]); return f * (1 - m[..., None]) + m[..., None] * np.float32([0.55, 0.57, 0.60])
+    if o == 'bloodrun' and d < 1.05:                                     # the first beads run down the glass
+        rg = np.random.default_rng(6); h = np.zeros((H // 2, W // 2), np.float32)
+        for j in range(7):
+            x = rg.uniform(0.08, 0.92) * W / 2; st = rg.uniform(0, 0.45); sp = rg.uniform(0.5, 1.15); r = rg.uniform(6, 12); p = max(0, 1.05 - d - st) * sp; y = -20 + H / 2 * 0.95 * p ** 1.35
+            if p <= 0: continue
+            pt = [(x + 5 * math.sin(yy / 47 + j), yy) for yy in np.linspace(-20, y, 24)]; _ink(pt, int(r * 0.9), h); cv2.circle(h, (int(pt[-1][0] * 8), int(y * 8)), int(r * 8), 1.0, -1, cv2.LINE_AA, 3)
+        hb = cv2.GaussianBlur(h, (0, 0), 3); gx, gy = cv2.Sobel(hb, cv2.CV_32F, 1, 0, scale=0.125), cv2.Sobel(hb, cv2.CV_32F, 0, 1, scale=0.125); up = lambda z: cv2.resize(np.float32(z), (W, H)); m = up(ss(0.30, 0.55, hb))[..., None]; sp = up(np.clip(gx * 7 + gy * 6, 0, 1) ** 3)[..., None]
+        ref = _rm(f, XX - up(gx) * 420, YY - up(gy) * 420, cv2.INTER_LINEAR); return f * (1 - m) + m * (ref * np.float32([0.05, 0.04, 0.45]) + np.float32([0.012, 0.006, 0.17]) + sp * 0.8)
+    if o == 'sheeting' and d < 1.0:                                      # the edge of the plastic breathes into frame
+        k = _s5((1.0 - d) / 0.75) * (1 - ss(0.30, 0.16, d) * 0); w_ = (0.20 * k + 0.03 * math.sin(7 * t) * k) * W; n = _noise('sht', 20, 4, 88); x = XX - (W - w_) + 34 * np.sin(YY / 230 + 4 * t); m = ss(0, 16, x) * k * ss(0.0, 0.10, d - 0.18)
+        hh = np.float32(np.sin(x / 26 + n * 14 + 2 * t)); gx = cv2.Sobel(hh, cv2.CV_32F, 1, 0, scale=0.125); film = _rm(f, XX + gx * 420, YY, cv2.INTER_LINEAR) * 0.72 + (0.08 + np.clip(gx * 14, 0, 1) ** 3 * 0.6 + np.exp(-(np.abs(x - 9) / 6)) * 0.4)[..., None]; return f * (1 - m[..., None]) + film * m[..., None]
+    if o == 'bloodbloom' and d < 1.0:                                    # one drop falls into the water, and rings spread
+        cx, th = 0.5 * W, 0.62; e = (1.0 - d); cy = 0.60 * H
+        if e < 0.38:
+            y = -60 + (cy + 60) * (e / 0.38) ** 2; r = np.hypot((XX - cx) / 24, (YY - y) / (34 + 30 * e)); m = (1 - ss(0.92, 1.06, r))[..., None]; hl = np.exp(-(np.hypot(XX - cx + 8, YY - y + 12) / 7) ** 2)[..., None]; return f * (1 - m) + m * np.float32([0.02, 0.01, 0.38]) + hl * 0.8
+        q = e - 0.38; r = np.hypot(XX - cx, (YY - cy) * 1.9); wv = sum(np.exp(-((r - (q * 1050 - 95 * j)) / 30) ** 2) * (q * 1050 > 95 * j) * 0.8 ** j for j in range(4)) * math.exp(-q * 2.2); rx, ry = (XX - cx) / (r + 1), (YY - cy) * 1.9 / (r + 1); f = _rm(f, XX - rx * wv * 46, YY - ry * wv * 46, cv2.INTER_LINEAR) + (wv * np.clip(-ry * 0.6 - 0.1, 0, 1) * 0.35)[..., None]
+        n = _noise('bb2', 24, 5, 32); den = np.clip(1.15 - r / (60 + 620 * q) + (n - 0.5) * 2.3, 0, 1)[..., None] ** 1.5; return f * np.exp(-den * np.float32([3.6, 3.9, 0.9])) + den * np.float32([0.01, 0.005, 0.16])
+    if o == 'phantom' and d < 1.1:                                       # the dark starts to creep in from the edges
+        k = ss(0, 1, (1.1 - d) / 0.75); n = _noise('bb2', 24, 5, 32); r = np.hypot((XX - W / 2) / (0.62 * W), (YY - 0.44 * H) / (0.60 * H)) + (n - 0.5) * 0.9; e = r - lerp(1.75, 0.98, k); m = ss(-0.10, 0.10, e); return f * (1 - 0.86 * m[..., None]) + (np.exp(-(e / 0.05) ** 2) * k)[..., None] * np.float32([0.02, 0.015, 0.26])
+    if o == 'lightsout' and d < 0.7:                                     # the lamp browns out
+        k = (0.7 - d) / 0.7; return f * (1 - k * (0.22 + 0.20 * math.sin(34 * k * k))) * lerp(np.ones(3, np.float32), np.float32([0.72, 0.92, 1.06]), k)
+    if o == 'evidencewall':                                              # a grease pencil rings his face: this print goes on the wall
+        e = t - (s['end'] - 2.42)
+        if e > 0:
+            k = _s5(e / 0.46); v = np.linspace(-2.2, -2.2 + 6.75 * k, 90); rr = 1 + 0.035 * np.sin(2.1 * v) + 0.016 * (v + 2.2); m = _ink(np.stack([0.50 * W + 0.40 * W * rr * np.cos(v), 0.40 * H + 0.265 * H * rr * np.sin(v)], 1), 15)
+            m = m * (0.35 + 0.85 * _noise('ink', 3, 3, 15)); m = np.clip(m, 0, 1)[..., None] * 0.92; return f * (1 - m) + m * np.float32([0.07, 0.05, 0.74])
+    return f
+
+
+def _masonry():
+    if 'mas' in _K4: return _K4['mas']
+    n, n2 = _noise('m1', 6, 5, 201), _noise('m2', 40, 4, 202); g = 0.10 + 0.10 * (n - 0.5) + 0.10 * (n2 - 0.5); cr = np.exp(-(np.abs(_noise('m3', 30, 5, 203) - 0.5) / 0.006)) * 0.05; _K4['mas'] = np.clip(g - cr, 0.012, 1)[..., None] * np.float32([1.05, 1.0, 0.94]); return _K4['mas']
+
+
+def t_trackwall(t, c, A, B, a, b, ax=0, sg=1):
+    """The camera itself carries the cut: it tracks (ax=0) or cranes (ax=1) out of one room, past the edge of a wall in
+    close-up, into the next, with the wall sliding by faster than the rooms."""
+    u = clamp((t - a) / (b - a)); u = 0.80 * _s5(u) + 0.20 * u * u * (3 - 2 * u); L = W if ax == 0 else H; T_ = 0.62 * W; X = XX if ax == 0 else YY; p = u * (L + T_); sh = lambda q: ((q, 0) if ax == 0 else (0, q))
+    e0 = L - p if sg > 0 else p; w0, w1 = (L - p, L - p + T_) if sg > 0 else (p - T_, p)
+    fa = _shift(layer(A, t), *sh(-sg * p * 0.62)); fb = _shift(layer(B, t), *sh(sg * (L + T_ - p) * 0.62)); isB = (X > (w0 + w1) / 2) if sg > 0 else (X < (w0 + w1) / 2); f = np.where(isB[..., None], fb, fa)
+    o = np.minimum(np.abs(X - w0), np.abs(X - w1)); inn = (X >= w0) & (X <= w1); f = f * (1 - 0.75 * np.exp(-o / 95))[..., None]; m = _soft(np.float32(inn), 5)[..., None]; Tm = _masonry(); wall = np.roll(Tm, int(w0) % L, 1 - ax) * (0.35 + 2.3 * np.exp(-o / 34) + 0.5 * np.exp(-o / 170))[..., None]
+    return f * (1 - m) + wall * m
+
+
+def t_roomturn(t, c, A, B, a, b, sg=1):
+    """The camera turns ninety degrees in one move: the next shot is on the adjoining wall, round a dark corner."""
+    u = clamp((t - a) / (b - a)); th = (0.80 * _s5(u) + 0.20 * u * u * (3 - 2 * u)) * math.pi / 2 * sg; F = W / 2; x = (XX - W / 2) / F; y = (YY - 0.46 * H) / F; ca, sa = math.cos(th), math.sin(th); dx, dz = x * ca + sa, -x * sa + ca
+    onA = dz > np.abs(dx) if sg > 0 else dz > np.abs(dx); k = np.maximum(np.abs(dz), np.abs(dx)) + 1e-4; lxA = dx / np.maximum(np.abs(dz), 1e-3); lxB = -sg * dz / np.maximum(np.abs(dx), 1e-3); ly = y / k
+    mA = (np.clip(lxA, -1.2, 1.2) * F + W / 2, ly * F + 0.46 * H); mB = (np.clip(lxB, -1.2, 1.2) * F + W / 2, ly * F + 0.46 * H); f = np.where(onA[..., None], _rm(layer(A, t), *mA, cv2.INTER_LINEAR), _rm(layer(B, t), *mB, cv2.INTER_LINEAR))
+    cor = np.where(onA, 1 - np.clip(sg * lxA, -1, 1), 1 + np.clip(sg * lxB, -1, 1)); yo = np.where(onA, mA[1], mB[1]); out = np.maximum(-yo, yo - H); mid = math.sin(math.pi * u); f = f * (1 - mid * (0.92 * np.exp(-cor / 0.13)))[..., None]; return f * (1 - ss(-60 * mid, 26, out) * min(1, mid * 5))[..., None] + (np.exp(-(cor / 0.006)) * mid * 0.12)[..., None]
 
 
 TRANSITIONS = {
@@ -8717,6 +8845,9 @@ TRANSITIONS = {
     'flowwhip':  (lambda c, o: (c - .18, c + .18), lambda t, c, A, B, o: t_flowwhip(t, c, A, B, c - .18, c + .18)),
     'boltfollow': (lambda c, o: (c - .30, c + .30), lambda t, c, A, B, o: t_boltfollow(t, c, A, B, c - .30, c + .30)),
     'timestop':  (lambda c, o: (c - o.get('hold', .382), c + .20), lambda t, c, A, B, o: t_timestop(t, c, A, B, c - o.get('hold', .382), c + .20)),
+    # Kit XII (Phantom v4)
+    'trackwall': (lambda c, o: (c - .30, c + .32), lambda t, c, A, B, o: t_trackwall(t, c, A, B, c - .30, c + .32, o.get('ax', 0), o.get('sg', 1))),
+    'roomturn':  (lambda c, o: (c - .32, c + .34), lambda t, c, A, B, o: t_roomturn(t, c, A, B, c - .32, c + .34, o.get('sg', 1))),
     # Kit XI (Phantom v3)
     'evflash': (lambda c, o: (c - 0.08, c + 0.40), lambda t, c, A, B, o: t_evflash(t, c, A, B, c - 0.08, c + 0.40)),
     'incision': (lambda c, o: (c - 0.46, c + 0.34), lambda t, c, A, B, o: t_incision(t, c, A, B, c - 0.46, c + 0.34)),

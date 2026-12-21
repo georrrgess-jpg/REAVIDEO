@@ -509,6 +509,13 @@ New config: `MBLUR_N` (sub-frames per frame; 4 removes ghosting), `SILENT_LEN`, 
 across the lens), `bloodbloom` (blood opening in dark water), `lightsout` (the lamp cuts out and returns warm), `evidencewall`
 (loop: one 3-D camera move over a lamplit wall of prints, 1.90 + 0.12 s). Config `LOOK = True` adds the shared split-tone and halation.
 
+
+**Kit XII ("Phantom" v4, `edits/phantom4`, 2026-12-21).** `fx=['cam']` with `cam=(x0,y0,zoom0,roll0,x1,y1,zoom1,roll1)`: an operated camera in
+every shot. `fx=['setup']`: a graphic in the outgoing shot announces its transition (focus brackets > `evflash`, surgeon's dashes > `incision`, closing
+teeth > `bodybag`, first beads > `bloodrun`, plastic edge > `sheeting`, falling drop > `bloodbloom`, creeping dark > `phantom`, brown-out > `lightsout`,
+grease-pencil ring > `evidencewall`). `trackwall` (`ax`, `sg`) tracks or cranes past a wall edge; `roomturn` pans ninety degrees round a corner.
+`motes`: parallax dust. `evidencewall` gained notes, plans, tape, print gloss and a swaying lamp. Clips chosen by measured sharpness.
+
 ## Workflow for a new edit
 
 The user's stored footage is listed in `scenepacks/README.md` (Dexter S1, S2, S4 and mixes; The Flash S1, S2, S3, S5, all seasons, Blitzkrieg; plus a second voidfx reference edit). If `media/scenepacks/` is empty, run `bash scenepacks/fetch.sh [name-filter]` first. Shot lists are already in `scenepacks/catalog/<name>.json`. Choose the pack that matches the character the user asks for, and mix packs of the same show when one pack is too short. Put other inputs (song, new footage) in `media/`, which is gitignored and never committed. Tools need ffmpeg and `pip install numpy scipy opencv-python-headless soundfile`. The face model comes from rea-video's cache, `~/.cache/rea-video/models/face_detection_yunet_2023mar.onnx`. If that file is missing, get it from `https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx`; its sha256 starts with `8f2383e4`.
@@ -562,6 +569,7 @@ To add a new transition: write `t_<name>` in `timeline.py`, register it in `TRAN
 Update this file so the preference sticks. Change the rule and add a dated line to the log below. If a change only applies to one edit, put it in that edit's config instead.
 
 ### Preference log
+- 2026-12-21: Phantom v3 feedback: "substantially better than the first version". Asked for more graphics and transitions, graphics that set the transitions up, cool camera pans and movement, sharper clips, a new opening scene and a more detailed loop.
 - 2026-12-21: Phantom v2 feedback: "kind of like" it, but too many unique transitions and it strays from the Dexter feel; wants cohesive, cinematic, loop included. For Dexter, stay inside ONE visual language (blood, steel, plastic, lamplight, evidence), repeat motifs, use clean cuts between set-pieces; no digital or novelty effects (halftone, tiles, datamosh, thermal, drum, vortex, liquid metal). This limits the density rule logged for v1.
 - 2026-12-21: Dexter x Phantom v1 feedback: "remake the edit but with more transitions and graphics and just better overall", and add sound effects. Dexter edits on a hard beat want the Remedy density: a different graphic on every cut, graphics on the drum hits, audible sound effects.
 - 2026-11-16: "This edit is adequate, make it a standard": The Flash × Remedy v7 is the speedster standard (`--from remedy`), replacing Still Friends. Its arc of feedback: v1 too sparse -> animate every hit; repeats -> every transition once; polish -> measured smoothing pass; the 0:17 prism -> a real-emblem trace with lightning; a hero lightning strike on the loop.
