@@ -662,6 +662,19 @@ def sfx_for(name, c, o, up):
         put(downer(0.40), c - 0.38, gain=0.03); put(boom(0.7, 60, 28), c, gain=0.12)
     elif name == 'timerewind':
         put(rewind_whine(0.80), c - 0.80, gain=0.04); put(whoosh(0.8, 4000, 300, peak=0.4), c - 0.80, gain=0.05); put(shimmer(0.5), c - 0.30, gain=0.03)
+    # Dexter kit IX (Phantom)
+    elif name == 'lampswing':
+        put(buzz(0.6), c - 1.00, gain=0.02); put(whoosh(0.9, 300, 1200, q=0.6, peak=0.9), c - 0.90, pan=-0.4, gain=0.05)
+        put(tick(0.05, 900), c - 0.95, gain=0.04); put(boom(1.0, 55, 26), c, gain=0.14); put(whoosh(0.6, 1200, 300, peak=0.1), c, pan=0.4, gain=0.04)
+    elif name == 'lenswipe':
+        put(splat(0.18), c - 0.43, gain=0.10); put(whoosh(0.36, 2500, 700, q=0.6, peak=0.4), c - 0.14, pan=0.5, gain=0.06); put(boom(0.4, 80, 36), c, gain=0.07)
+    elif name == 'bodybag':
+        put(zipper(0.32), c - 0.30, gain=0.10); put(crinkle(0.3), c, gain=0.04); put(boom(0.5, 70, 32), c, gain=0.09)
+    elif name == 'phantom':
+        put(downer(0.40), c - 0.40, gain=0.03); put(wind(0.6), c - 0.30, gain=0.04); put(shing(0.6), c + 0.02, gain=0.04); put(boom(0.7, 55, 26), c, gain=0.12)
+    elif name == 'caseboard':
+        put(whoosh(0.40, 2500, 400, peak=0.3), c - 0.92, gain=0.05); put(clank(0.15), c - 0.70, gain=0.03)
+        put(whoosh(0.45, 400, 3000, peak=0.8), c - 0.40, pan=0.3, gain=0.05); put(tick(0.05, 1500), c - 0.10, gain=0.03)
     # Dexter kit V (the kill ritual)
     elif name == 'saw':
         put(sawwhine(0.44), c - 0.42, gain=0.05); put(crackle(0.4), c - 0.30, gain=0.03)

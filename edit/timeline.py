@@ -108,6 +108,7 @@ def layer(i, t, ez=1.0):
         elif name == 'pulse': f = pulse_fx(f, t, s)
         elif name == 'slabhit': f = slabhit_fx(f, t, s)
         elif name == 'gapsplit': f = gapsplit_fx(f, t, s)
+        elif name == 'flicker': f = flicker_fx(f, t, s)
         elif name == 'emblempulse': f = emblempulse_fx(f, i, t, s)
         elif name == 'ekg': f = ekg_overlay(f, t, s, flat_from=(s['end'] - 0.30) if s.get('out') == 'flatline' else None)
         else: raise ValueError('unknown fx %r on shot %d' % (name, i))
@@ -7866,6 +7867,296 @@ def t_timerewind(t, A, a, end):
     return tint + streak[..., None] * np.float32([1.0, 0.75, 0.35]) + 0.05 * sp
 
 
+# ==== Dexter kit IX ("Phantom", edits/phantom): the kill room -- lamp swing, flicker on the 808's silences, blood on
+# the lens wiped clean, the body bag, the phantom (shadows swallow, highlights return), the case-board loop ====
+def _bulb_layer(bx, by, px, py, glow):
+    """Additive kill-room bulb on its cord: cord from the pivot, a metal socket, a glowing glass bulb with a hot filament."""
+    lay = np.zeros((H, W, 3), np.float32)
+    cv2.line(lay, (int(px), int(py)), (int(bx), int(by)), (0.30, 0.32, 0.34), 7, cv2.LINE_AA)        # the cord catches the bulb's light
+    ang = math.atan2(by - py, bx - px); dx, dy = math.cos(ang), math.sin(ang)
+    sx, sy = bx - dx * 0.11 * W, by - dy * 0.11 * W                       # socket
+    pts = np.float32([[sx - dy * 26 - dx * 40, sy + dx * 26 - dy * 40], [sx + dy * 26 - dx * 40, sy - dx * 26 - dy * 40],
+                      [sx + dy * 30 + dx * 30, sy - dx * 30 + dy * 30], [sx - dy * 30 + dx * 30, sy + dx * 30 + dy * 30]])
+    sock = np.zeros((H, W), np.float32); cv2.fillConvexPoly(sock, np.int32(pts * 4), 1.0, cv2.LINE_AA, shift=2)
+    d = np.sqrt((XX - bx) ** 2 + (YY - by) ** 2); R = 0.085 * W
+    glass = 1 - ss(R - 2, R + 2, d)
+    fil = np.exp(-(((XX - bx) * dy - (YY - by) * dx) / 3.0) ** 2) * np.exp(-(((XX - bx) * dx + (YY - by) * dy + 4) / 16.0) ** 2)
+    core = np.exp(-(d / (0.45 * R)) ** 2)
+    bulb = glass[..., None] * (np.float32([0.55, 0.80, 1.0]) * (0.55 + 0.6 * core[..., None]) * glow) + fil[..., None] * 2.2 * glow
+    halo = np.exp(-(d / (2.2 * R)) ** 2)[..., None] * np.float32([0.35, 0.65, 1.0]) * 0.9 * glow
+    flare = (np.exp(-((YY - by) / 4.0) ** 2) * np.exp(-np.abs(XX - bx) / (0.45 * W)))[..., None] * np.float32([0.35, 0.6, 1.0]) * 0.5 * glow
+    return lay * (1 - sock[..., None]) + sock[..., None] * np.float32([0.16, 0.16, 0.17]) + bulb + halo + flare, sock
+
+
+def _lightmap(bx, by, R, amb):
+    d = np.sqrt((XX - bx) ** 2 + ((YY - by) * 0.85) ** 2)
+    return (amb + (1.6 - amb) * np.exp(-(d / R) ** 2))[..., None] * np.float32([0.86, 0.95, 1.08])
+
+
+def t_lampswing(t, c, A, B, a, b):
+    """The drop as the kill-room lamp: in the dark a bare bulb on its cord swings in from the left; its pool of light
+    sweeps over him (the rest of the frame sinks into shadow); as it passes overhead on the drop it flares and its
+    light opens onto the next shot, then swings on out of frame and the light settles."""
+    px, py = 0.52 * W, -0.30 * H; L = 0.82 * H
+    if t < c: th = -34.0 * math.cos(0.5 * math.pi * clamp((t - a) / (c - a)))
+    else: th = 30.0 * math.sin(0.5 * math.pi * clamp((t - c) / (b - c))) * (1.0 + 0.6 * clamp((t - c) / (b - c)))
+    r_ = math.radians(th); bx, by = px + L * math.sin(r_), py + L * math.cos(r_)
+    S5 = lambda x: x * x * x * (x * (6 * x - 15) + 10)
+    on = ss(a + 0.10, a + 0.55, t)                                # the lamp's light takes over the scene
+    after = clamp((t - c) / (b - c))
+    if t < c - 0.10:
+        f = layer(A, t, 1 + 0.03 * clamp((t - a) / (c - a)))
+        f = f * lerp(np.ones((1, 1, 3), np.float32), _lightmap(bx, by, 0.50 * H, 0.50), on)
+    else:
+        v = S5(clamp((t - (c - 0.10)) / 0.34))
+        Rp = lerp(0.18 * H, 1.6 * H, v)
+        Af = layer(A, t) * _lightmap(bx, by, 0.50 * H, 0.50)
+        Bf = layer(B, t, 1.08 - 0.08 * eout(after)) * lerp(_lightmap(bx, by, 0.6 * H, 0.55), np.ones((1, 1, 3), np.float32), ss(0.2, 1.0, after))
+        d = np.sqrt((XX - bx) ** 2 + (YY - by) ** 2); m = 1 - ss(Rp * 0.6, Rp, d)
+        f = Af * (1 - m[..., None]) + Bf * m[..., None]
+    glow = 0.6 + 0.9 * math.exp(-((t - c) / 0.06) ** 2)
+    lay, sock = _bulb_layer(bx, by, px, py, glow)
+    f = f * (1 - sock[..., None]) + lay
+    return f + 0.10 * math.exp(-((t - c) / 0.05) ** 2)
+
+
+SILENT = ()                                                       # config: the 808's silent steps (fx 'flicker')
+
+
+def flicker_fx(f, t, s):
+    """The kill-room light flickers on the 808's silent step: it dips, catches, dips again and comes back on the hit."""
+    import config as _c
+    for g_ in getattr(_c, 'SILENT', ()):
+        tg = GRID0 + g_ * HALF
+        if not (s['start'] + 0.05 <= tg < s['end'] - 0.05) or not (tg <= t < tg + HALF): continue
+        u = (t - tg) / HALF
+        lv = 1 - 0.58 * ss(0.0, 0.06, u) + 0.40 * ss(0.22, 0.26, u) - 0.40 * ss(0.32, 0.36, u) + 0.58 * ss(0.80, 1.0, u)
+        warm = np.float32([0.90, 0.97, 1.08])
+        return f * (lv * (warm * (1 - lv) + lv))[None, None, :] if lv < 0.999 else f
+    return f
+
+
+def _smear_assets():
+    if 'smear' in _K4: return _K4['smear']
+    rng = np.random.default_rng(19)
+    n = cv2.resize(fbm(H // 24, W // 24, 5, 41, 4), (W, H), interpolation=cv2.INTER_CUBIC)
+    n = (n - n.min()) / (n.max() - n.min() + 1e-6)
+    # a diagonal smear: an elongated band, ragged by noise, heavier at its centre, with a few thrown droplets
+    v = (XX - 0.30 * W) * 0.55 + (YY - 0.55 * H) * 0.83; uu = (XX - 0.30 * W) * 0.83 - (YY - 0.55 * H) * 0.55
+    band = np.exp(-(v / (0.16 * W)) ** 2) * ss(-0.65 * H, -0.25 * H, uu) * (1 - ss(0.35 * H, 0.70 * H, uu))
+    m = ss(0.42, 0.50, band * 0.9 + (n - 0.5) * 0.85)
+    for i in range(14):
+        cx, cy = rng.normal(0.36 * W, 0.18 * W), rng.normal(0.52 * H, 0.18 * H); r = rng.uniform(5, 22)
+        cv2.circle(m, (int(cx), int(cy)), int(r), 1.0, -1, cv2.LINE_AA)
+    m = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.5)
+    th = cv2.GaussianBlur(m, (0, 0), 14)                                  # thickness: gloss and refraction
+    gy, gx = np.gradient(th)
+    spec = np.clip(-(gx * 0.6 + gy * 0.8) * 140, 0, 1) ** 2
+    cloth = cv2.GaussianBlur(cv2.resize(fbm(H // 24, W // 24, 4, 8, 4), (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), 6)
+    _K4['smear'] = dict(m=m, th=th, gx=gx, gy=gy, spec=spec, cloth=(cloth - cloth.min()) / (cloth.max() - cloth.min() + 1e-6))
+    return _K4['smear']
+
+
+def t_lenswipe(t, c, A, B, a, b):
+    """Blood on the lens, wiped clean: on the 808's silent step a smear of blood hits the camera glass -- glossy, dark,
+    the picture refracted and reddened under it -- and slides a little; on the beat a white cloth sweeps across the
+    lens (Dexter cleaning up) and leaves the next shot behind it, a faint pink streak fading."""
+    Sm = _smear_assets()
+    land = clamp((t - a) / 0.06); creep = clamp((t - a) / (c - a))
+    m = Sm['m'] * land
+    sh = 0.03 * H * ease(creep)                                           # the smear slides down the glass
+    if sh > 0.5:
+        Mv = np.float32([[1, 0, 0], [0, 1, sh]])
+        m = cv2.warpAffine(m, Mv, (W, H)); th = cv2.warpAffine(Sm['th'], Mv, (W, H)); spec = cv2.warpAffine(Sm['spec'], Mv, (W, H))
+        gx = cv2.warpAffine(Sm['gx'], Mv, (W, H)); gy = cv2.warpAffine(Sm['gy'], Mv, (W, H))
+    else: th, spec, gx, gy = Sm['th'], Sm['spec'], Sm['gx'], Sm['gy']
+    # the cloth: a soft diagonal band sweeping right to left; behind it the lens is clean and shows the next shot
+    wp = clamp((t - (c - 0.14)) / 0.40); xw = lerp(1.35 * W, -0.75 * W, ss(0, 1, wp))
+    edge = XX + (YY - H / 2) * 0.35 - xw
+    cloth_m = ss(-0.06 * W, 0.0, edge) * (1 - ss(0.32 * W, 0.40 * W, edge)) if wp > 0 else np.zeros((H, W), np.float32)
+    clean = ss(0.30 * W, 0.40 * W, edge) if wp > 0 else np.zeros((H, W), np.float32)
+    src = layer(B, t, 1.06 - 0.06 * eout(clamp((t - c) / (b - c)))) if t >= c - 0.02 else None
+    Af = layer(A, t) if t < c + 0.30 else None
+    base = Af if (src is None or Af is None) else Af * (1 - clean[..., None]) + src * clean[..., None]
+    if base is None: base = src
+    # the blood (only on the uncleaned part of the lens)
+    mb = m * (1 - clean) if wp > 0 else m
+    if mb.max() > 0.01:
+        mx = (XX - gx * 500).astype(np.float32); my = (YY - gy * 500).astype(np.float32)
+        refr = blur(cv2.remap(base, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT), 4)
+        dens = np.clip(th * 2.2, 0, 1)
+        blood = refr * np.float32([0.11, 0.09, 0.70]) * (1 - 0.55 * dens[..., None]) + np.float32([0.015, 0.008, 0.12]) * dens[..., None]
+        inner = cv2.erode(mb, np.ones((15, 15), np.uint8))
+        blood = blood + cv2.GaussianBlur(spec * inner, (0, 0), 2.5)[..., None] * np.float32([0.85, 0.88, 1.0]) * 0.9
+        base = base * (1 - mb[..., None]) + blood * mb[..., None]
+    streak = clean * m * (1 - ss(c, b, t)) * 0.25                         # a faint pink residue the cloth leaves
+    base = base * (1 - streak[..., None]) + np.float32([0.45, 0.42, 0.75]) * streak[..., None]
+    if wp > 0 and cloth_m.max() > 0.01:
+        cl = Sm['cloth']; fold = 0.80 + 0.12 * np.sin(edge / 90.0) + 0.08 * cl
+        shade = (0.70 + 0.30 * ss(-0.06 * W, 0.12 * W, edge)) * fold
+        col = np.float32([0.86, 0.88, 0.90])[None, None, :] * shade[..., None]
+        sh_ = cv2.GaussianBlur(cloth_m, (0, 0), 18)
+        base = base * (1 - 0.35 * sh_[..., None]) * (1 - cloth_m[..., None]) + col * cloth_m[..., None] * 0.92
+    return base
+
+
+def t_bodybag(t, c, A, B, a, b):
+    """The body bag: a zipper pull runs down the middle of the frame; the picture parts behind it like a black vinyl
+    bag opening (teeth along both edges, the flaps folding back in shadow) onto the next shot, then the flaps fall away."""
+    S5 = lambda x: x * x * x * (x * (6 * x - 15) + 10)
+    xc = W * 0.5; tilt = 0.06
+    ys = lerp(-0.05 * H, 1.10 * H, S5(clamp((t - a) / (c + 0.05 - a))))
+    fall = S5(clamp((t - (c + 0.02)) / (b - c - 0.02)))
+    xm = xc + (YY - H / 2) * tilt
+    w = np.clip((ys - YY) * 0.30, 0, 0.30 * W) + fall * 1.05 * W       # V-shaped opening above the pull
+    side = XX - xm
+    Af = layer(A, t)
+    Bf = layer(B, t, 1.10 - 0.10 * eout(clamp((t - c) / (b - c))))
+    # flaps: the outgoing picture slides outward by the opening width (left flap left, right flap right)
+    mx = np.where(side < 0, XX + w, XX - w).astype(np.float32); my = YY.astype(np.float32)
+    fl = cv2.remap(Af, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+    gap = (np.abs(side) < w).astype(np.float32)
+    gap = cv2.GaussianBlur(gap, (0, 0), 1.2)
+    e_d = np.abs(np.abs(side) - w)                                        # distance to the opening's edge
+    fold = np.exp(-(e_d / 70.0)) * (np.abs(side) >= w)
+    fl = fl * (1 - 0.75 * fold[..., None]) + fold[..., None] * np.float32([0.02, 0.02, 0.02])
+    gloss = np.exp(-((e_d - 26) / 9.0) ** 2) * (np.abs(side) >= w) * 0.35
+    f = fl * (1 - gap[..., None]) + Bf * gap[..., None] + gloss[..., None]
+    # zipper teeth on both edges, and the pull
+    teeth = np.zeros((H, W), np.float32)
+    if fall < 0.98:
+        for y in range(0, H, 16):
+            ww = min(max((ys - y) * 0.30, 0), 0.30 * W) + fall * 1.05 * W
+            x0 = xc + (y - H / 2) * tilt
+            if ww <= 1: cv2.rectangle(teeth, (int(x0 - 9), y), (int(x0 + 9), y + 9), 1.0, -1)
+            else:
+                cv2.rectangle(teeth, (int(x0 - ww - 12), y), (int(x0 - ww), y + 9), 1.0, -1)
+                cv2.rectangle(teeth, (int(x0 + ww), y + 8), (int(x0 + ww + 12), y + 15), 1.0, -1)
+        teeth *= (1 - fall)
+        f = f * (1 - teeth[..., None]) + teeth[..., None] * np.float32([0.55, 0.57, 0.60])
+        if -40 < ys < H + 40:
+            x0 = xc + (ys - H / 2) * tilt
+            cv2.rectangle(f, (int(x0 - 26), int(ys - 34)), (int(x0 + 26), int(ys + 30)), (0.62, 0.64, 0.68), -1, cv2.LINE_AA)
+            cv2.rectangle(f, (int(x0 - 12), int(ys + 30)), (int(x0 + 12), int(ys + 110)), (0.50, 0.52, 0.56), -1, cv2.LINE_AA)
+            cv2.rectangle(f, (int(x0 - 26), int(ys - 34)), (int(x0 + 26), int(ys + 30)), (0.85, 0.87, 0.90), 2, cv2.LINE_AA)
+    return f + 0.08 * math.exp(-((t - c) / 0.04) ** 2)
+
+
+def t_phantom(t, c, A, B, a, b):
+    """The phantom: the shadows in the frame spread and swallow it -- the darkest tones first, a red Dark Passenger
+    glow at the edge of the dark -- until only the brightest highlights remain; out of the dark the next shot comes
+    back highlights first (the knife's edge before the hand)."""
+    key = ('phnz',)
+    if key not in _K4:
+        n = cv2.resize(fbm(H // 20, W // 20, 4, 63, 4), (W, H), interpolation=cv2.INTER_CUBIC); _K4[key] = ((n - n.min()) / (n.max() - n.min() + 1e-6) - 0.5).astype(np.float32)
+    nz = _K4[key]
+    if t < c:
+        u = clamp((t - a) / (c - a)); src = layer(A, t, 1 + 0.04 * u); th = lerp(-0.05, 1.0, ease(u) ** 0.8)
+    else:
+        u = clamp((t - c) / (b - c)); src = layer(B, t, 1.06 - 0.06 * eout(u)); th = lerp(1.0, -0.05, eout(u))
+    lum = cv2.GaussianBlur(luma(src), (0, 0), 3) / max(0.2, float(np.percentile(luma(src), 99.5)))
+    key2 = lum + nz * 0.25
+    lit = ss(th - 0.05, th + 0.05, key2)
+    edge = np.exp(-((key2 - th) / 0.05) ** 2) * (0 < th < 0.98)
+    dark = src * 0.22 * np.float32([1.0, 0.9, 0.9])
+    f = dark * (1 - lit[..., None]) + src * lit[..., None]
+    return f + edge[..., None] * np.float32([0.04, 0.03, 0.45]) * 0.8
+
+
+def _board_assets():
+    if 'board' in _K4: return _K4['board']
+    n = len(SHOTS); rng = np.random.default_rng(23)
+    th = []
+    for k in range(n):
+        s = SHOTS[k]; fr = layer(k, (s['start'] + s['end']) / 2)
+        th.append(cv2.resize(fr, (W // 2, H // 2), interpolation=cv2.INTER_AREA))
+    # photo centres on the board (units: px at zoom 1, where a photo's picture is W x H); last shot first
+    pos = {}
+    cols = 4; gx, gy = 1.45 * W, 1.30 * H
+    order = list(range(n))
+    for j, k in enumerate(order):
+        r_, c_ = divmod(j, cols)
+        pos[k] = (c_ * gx + rng.normal(0, 0.10 * W) + (0.5 * gx if r_ % 2 else 0), r_ * gy + rng.normal(0, 0.08 * H), rng.uniform(-6, 6))
+    cork = cv2.resize(fbm(64, 64, 5, 5, 4), (512, 512), interpolation=cv2.INTER_CUBIC)
+    rn = rng.random((512, 512)).astype(np.float32)
+    corkimg = (0.55 + 0.35 * cork + 0.12 * (rn - 0.5))[..., None] * np.float32([0.22, 0.38, 0.55])
+    _K4['board'] = dict(th=th, pos=pos, cork=corkimg.astype(np.float32))
+    return _K4['board']
+
+
+def t_caseboard(t, A, a, end):
+    """Loop: the last shot is a photo -- the camera pulls back and it is one of the prints pinned on Dexter's case
+    board, every shot of the edit pinned around it and joined by red string; the camera rolls along the string to the
+    first shot's photo and pushes into it until it is the frame."""
+    if t >= end: return layer(0, t - DUR)
+    Bd = _board_assets(); n = len(SHOTS); pos = Bd['pos']
+    u = clamp((t - a) / (end - a)); S5 = lambda x: x * x * x * (x * (6 * x - 15) + 10)
+    pL, p0 = pos[n - 1], pos[0]
+    w = S5(ss(0.22, 0.80, u))
+    cx, cy = lerp(pL[0], p0[0], w), lerp(pL[1], p0[1], w)
+    rot = lerp(pL[2], p0[2], w)
+    zt = math.exp(math.log(0.30) * math.sin(math.pi * S5(u)) ** 1.2)   # pull back, then push in
+    # board -> screen: rotate by -rot about the camera centre, scale by zt, centre on screen
+    cr, sr_ = math.cos(math.radians(-rot)), math.sin(math.radians(-rot))
+    def M_of(ox, oy, r_deg, sc):                                          # photo-local (0..W,0..H) -> screen
+        ca, sa = math.cos(math.radians(r_deg)), math.sin(math.radians(r_deg))
+        A2 = np.float64([[ca, -sa], [sa, ca]]) * sc
+        tvec = np.float64([ox, oy]) - A2 @ np.float64([W / 2, H / 2])    # photo centre at (ox,oy) in board coords
+        Cm = np.float64([[cr, -sr_], [sr_, cr]]) * zt
+        A3 = Cm @ A2; t3 = Cm @ (tvec - np.float64([cx, cy])) + np.float64([W / 2, H / 2])
+        return np.float32(np.hstack([A3, t3[:, None]]))
+    def to_screen(x, y):
+        v = np.float64([x - cx, y - cy]); Cm = np.float64([[cr, -sr_], [sr_, cr]]) * zt
+        return Cm @ v + np.float64([W / 2, H / 2])
+    # cork background
+    tile = Bd['cork']; ts = 512
+    Mc = np.float32([[cr * zt * 2.2, -sr_ * zt * 2.2, 0], [sr_ * zt * 2.2, cr * zt * 2.2, 0]])
+    off = to_screen(0, 0); Mc[0, 2], Mc[1, 2] = off[0], off[1]
+    Mi = cv2.invertAffineTransform(Mc)
+    gxs = (Mi[0, 0] * XX + Mi[0, 1] * YY + Mi[0, 2]) % ts; gys = (Mi[1, 0] * XX + Mi[1, 1] * YY + Mi[1, 2]) % ts
+    f = cv2.remap(tile, gxs.astype(np.float32), gys.astype(np.float32), cv2.INTER_LINEAR)
+    f = f * (0.75 + 0.25 * np.exp(-(((XX - W / 2) ** 2 + (YY - H / 2) ** 2) / (0.9 * H) ** 2)))[..., None]
+    pins = {}
+    full_k = None
+    for k in range(n):
+        ox, oy, rr = pos[k]
+        M = M_of(ox, oy, rr, 1.0)
+        cs = M[:, :2] @ np.float32([[-0.06 * W, -0.05 * H], [1.06 * W, -0.05 * H], [1.06 * W, 1.12 * H], [-0.06 * W, 1.12 * H]]).T + M[:, 2:3]
+        if cs[0].max() < -50 or cs[0].min() > W + 50 or cs[1].max() < -50 or cs[1].min() > H + 50:
+            pins[k] = M[:, :2] @ np.float32([W / 2, -0.02 * H]) + M[:, 2]; continue
+        live = (k == n - 1 and u < 0.3) or (k == 0 and u > 0.7)
+        img = (layer(n - 1, t) if k == n - 1 else layer(0, t - DUR)) if live else Bd['th'][k]
+        sc_img = W / img.shape[1]
+        Mi_ = M.copy(); Mi_[:, :2] = M[:, :2] * sc_img
+        quad = cs.T.astype(np.float32)
+        paper = np.zeros((H, W), np.float32); cv2.fillConvexPoly(paper, np.int32(quad * 4), 1.0, cv2.LINE_AA, shift=2)
+        shadow = cv2.GaussianBlur(np.roll(paper, (int(10 * zt + 4), int(8 * zt + 3)), (0, 1)), (0, 0), 6)
+        f = f * (1 - 0.55 * shadow[..., None])
+        f = f * (1 - paper[..., None]) + paper[..., None] * np.float32([0.90, 0.92, 0.93])
+        pim = cv2.warpAffine(img, Mi_, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        pm = cv2.warpAffine(np.ones(img.shape[:2], np.float32), Mi_, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+        f = f * (1 - pm[..., None]) + pim * pm[..., None]
+        pins[k] = M[:, :2] @ np.float32([W / 2, -0.02 * H]) + M[:, 2]
+    # red string: the case in order, and the thread from the last photo back to the first
+    lines = [(k, k + 1) for k in range(n - 1)] + [(n - 1, 0)]
+    st = np.zeros((H, W), np.float32)
+    for k1, k2 in lines:
+        p1, p2 = pins[k1], pins[k2]
+        mid = (p1 + p2) / 2 + np.float32([0, 0.03 * H * zt])
+        ts_ = np.linspace(0, 1, 30)[:, None]
+        pts = (1 - ts_) ** 2 * p1 + 2 * (1 - ts_) * ts_ * mid + ts_ ** 2 * p2
+        cv2.polylines(st, [np.int32(pts * 4)], False, 1.0, max(2, int(5 * zt + 1)), cv2.LINE_AA, shift=2)
+    sv = 1 - ss(0.55, 0.85, zt)                                          # the string fades as a photo fills the frame
+    f = f * (1 - st[..., None] * sv) + st[..., None] * sv * np.float32([0.10, 0.10, 0.70])
+    pr = max(6, int(26 * zt + 4))
+    for k, p in pins.items():
+        if -50 < p[0] < W + 50 and -50 < p[1] < H + 50:
+            cv2.circle(f, (int(p[0] + pr * 0.4), int(p[1] + pr * 0.5)), pr, (0.05, 0.05, 0.05), -1, cv2.LINE_AA)
+            cv2.circle(f, (int(p[0]), int(p[1])), pr, (0.12, 0.12, 0.75), -1, cv2.LINE_AA)
+            cv2.circle(f, (int(p[0] - pr * 0.3), int(p[1] - pr * 0.3)), max(2, pr // 3), (0.70, 0.72, 0.95), -1, cv2.LINE_AA)
+    return f
+
+
 TRANSITIONS = {
     'cut':       (lambda c, o: (c, c), None),
     'leaf':      (lambda c, o: (c - .15, c + .15), lambda t, c, A, B, o: t_leaf(t, c, A, B, o.get('ang', -38), o.get('seed', 3))),
@@ -7999,6 +8290,11 @@ TRANSITIONS = {
     'flowwhip':  (lambda c, o: (c - .18, c + .18), lambda t, c, A, B, o: t_flowwhip(t, c, A, B, c - .18, c + .18)),
     'boltfollow': (lambda c, o: (c - .30, c + .30), lambda t, c, A, B, o: t_boltfollow(t, c, A, B, c - .30, c + .30)),
     'timestop':  (lambda c, o: (c - o.get('hold', .382), c + .20), lambda t, c, A, B, o: t_timestop(t, c, A, B, c - o.get('hold', .382), c + .20)),
+    # Dexter kit IX (Phantom)
+    'lampswing': (lambda c, o: (c - 1.00, c + .60), lambda t, c, A, B, o: t_lampswing(t, c, A, B, c - 1.00, c + .60)),
+    'lenswipe':  (lambda c, o: (c - .45, c + .32), lambda t, c, A, B, o: t_lenswipe(t, c, A, B, c - .45, c + .32)),
+    'bodybag':   (lambda c, o: (c - .30, c + .35), lambda t, c, A, B, o: t_bodybag(t, c, A, B, c - .30, c + .35)),
+    'phantom':   (lambda c, o: (c - .40, c + .40), lambda t, c, A, B, o: t_phantom(t, c, A, B, c - .40, c + .40)),
     # Dexter kit V (the kill ritual)
     'saw':       (lambda c, o: (c - .42, c + .36), lambda t, c, A, B, o: t_saw(t, c, A, B, c - .42, c + .36)),
     'ziptie':    (lambda c, o: (c - .36, c + .24), lambda t, c, A, B, o: t_ziptie(t, c, A, B, c - .36, c + .24)),
@@ -8014,7 +8310,7 @@ TRANSITIONS = {
 }
 
 
-LOOPS = ('iris', 'tunnel', 'boltsplit', 'clock', 'rewind', 'slidebox', 'vinyl', 'frost', 'mirror', 'shades', 'breach', 'struck', 'whiploop', 'memories', 'memories3d', 'memories5', 'memtunnel', 'cortex', 'cortex2', 'timerewind')
+LOOPS = ('iris', 'tunnel', 'boltsplit', 'clock', 'rewind', 'slidebox', 'vinyl', 'frost', 'mirror', 'shades', 'breach', 'struck', 'whiploop', 'memories', 'memories3d', 'memories5', 'memtunnel', 'cortex', 'cortex2', 'timerewind', 'caseboard')
 
 
 NO_MBLUR = {'futurepaper', 'stutter', 'emblemtrace', 'timestop'}          # transitions that draw their own motion blur (sub-frame averaging would double them)
@@ -8044,6 +8340,9 @@ def build_trans():
     elif lp == 'slidebox':
         c = CUTS[-1]; a, end = c - 0.85, c + 0.10
         out.append((a, DUR + 1, lambda t: t_slidebox(t, last, a, end)))
+    elif lp == 'caseboard':
+        c = CUTS[-1]; a, end = c - 0.92, c + 0.18
+        out.append((a, DUR + 1, lambda t: t_caseboard(t, last, a, end)))
     elif lp == 'timerewind':
         c = CUTS[-1]; a, end = c - 0.80, c + 0.10
         out.append((a, DUR + 1, lambda t: t_timerewind(t, last, a, end)))

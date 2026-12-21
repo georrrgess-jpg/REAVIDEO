@@ -465,6 +465,19 @@ emblem transition... trace his actual emblem and have lightning effects... smoot
 |---|---|---|---|
 | `emblemtrace` | **the real emblem traced:** `_emblem_shape` finds the emblem in the footage (white disc = min enclosing circle of the near-white blobs, the bolt = the largest dark contour inside it); it is detected every 2 frames across the window and a robust quadratic path is fitted to its centre and radius, so the camera lock-on glides (smootherstep zoom until the disc is 25% of the width, kept inside the frame). A spark traces the real ring, then the real bolt outline (resampled from its top), white core + gold glows, lightning snapping off the head; the traced emblem charges (disc glow, arcs hugging the ring); on the beat it bursts into a window onto the next shot whose own emblem is held in the same place and size, then eases out to its framing while lightning rides the opening rim. In `NO_MBLUR` | emblem shot into emblem shot; the outgoing shot must show the whole emblem (use `frame='wide'` and `valid=` to stay clear of hidden source cuts) | 0.48 + 0.20 s |
 
+
+**Dexter kit IX ("Phantom", `edits/phantom`, 2026-12-21).** A 140 BPM drill beat whose 808 goes silent for one step
+every bar (config `SILENT`); the kit is the kill room, with Dexter as the phantom.
+
+| name | what | use for | length |
+|---|---|---|---|
+| `lampswing` | **the drop as the kill-room lamp:** a bare bulb on its cord swings in from the left; its pool of light (`_lightmap`) lights him while the rest sinks into shadow; overhead on the drop it flares and its light opens onto the next shot, then swings on out | the drop out of a dark hush | 1.00 + 0.60 s |
+| `fx=['flicker']` | on the 808's silent step the kill-room light dips, catches, dips and comes back on the next hit (never near-black) | shots containing a silent step | one step |
+| `lenswipe` | blood on the lens: on a silent step a glossy crimson smear hits the camera glass (picture refracted and reddened under it, thrown droplets) and creeps down; on the beat a white cloth sweeps across and leaves the next shot behind it (his clean-up) | the one blood moment | 0.45 + 0.32 s |
+| `bodybag` | a zipper pull runs down the frame; the picture parts behind it in a V like a body bag (teeth on both edges, shadowed folds), then the flaps fall away | a bar downbeat | 0.30 + 0.35 s |
+| `phantom` | the shadows swallow the frame darkest tones first (a red Dark Passenger glow on the edge of the dark), then the next shot returns highlights first | into a shot with strong highlights (a slide held to the light) | 0.40 + 0.40 s |
+| `caseboard` (loop) | the last shot is a print on his case board: the camera pulls back over cork, every shot of the edit pinned with red pushpins and joined by red string, rolls along the string to the first shot's photo and pushes in until it is the frame (string fades as it lands) | loop ending | 0.92 + 0.18 s |
+
 ## Workflow for a new edit
 
 The user's stored footage is listed in `scenepacks/README.md` (Dexter S1, S2, S4 and mixes; The Flash S1, S2, S3, S5, all seasons, Blitzkrieg; plus a second voidfx reference edit). If `media/scenepacks/` is empty, run `bash scenepacks/fetch.sh [name-filter]` first. Shot lists are already in `scenepacks/catalog/<name>.json`. Choose the pack that matches the character the user asks for, and mix packs of the same show when one pack is too short. Put other inputs (song, new footage) in `media/`, which is gitignored and never committed. Tools need ffmpeg and `pip install numpy scipy opencv-python-headless soundfile`. The face model comes from rea-video's cache, `~/.cache/rea-video/models/face_detection_yunet_2023mar.onnx`. If that file is missing, get it from `https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx`; its sha256 starts with `8f2383e4`.
