@@ -709,6 +709,13 @@ def sfx_for(name, c, o, up):
         put(downer(0.40), c - 0.38, gain=0.03); put(boom(0.7, 60, 28), c, gain=0.12)
     elif name == 'timerewind':
         put(rewind_whine(0.80), c - 0.80, gain=0.04); put(whoosh(0.8, 4000, 300, peak=0.4), c - 0.80, gain=0.05); put(shimmer(0.5), c - 0.30, gain=0.03)
+    # Kit XIII (Phantom v5)
+    elif name == 'headlights': put(whoosh(0.9, 160, 1100, q=0.7, peak=0.46), c - 0.42, pan=-0.2, gain=0.17); put(motor(0.5), c - 0.35, gain=0.06); put(boom(0.4, 70, 34), c, gain=0.10)
+    elif name == 'slats': put(ratchet(0.32, 9), c - 0.32, pan=-0.3, gain=0.10); put(clank(0.25), c - 0.01, gain=0.06); put(ratchet(0.34, 9), c + 0.05, pan=0.3, gain=0.07)
+    elif name == 'knifeshadow': put(whoosh(0.42, 700, 4200, q=1.4, peak=0.75), c - 0.30, gain=0.13); put(shing(0.8), c - 0.02, pan=-0.2, gain=0.09); put(boom(0.7, 75, 32), c, gain=0.17)
+    elif name == 'doorlight': put(lampcreak(0.6), c - 0.28, gain=0.12); put(whoosh(0.6, 200, 1300, q=0.7, peak=0.6), c - 0.10, gain=0.09); put(boom(0.5, 62, 30), c + 0.02, gain=0.12)
+    elif name == 'dustprint': [put(whoosh(0.18, 2600, 5200, q=0.9, peak=0.5), c - 0.47 + 0.11 * k_, pan=(-0.4, 0.4)[k_ % 2], gain=0.07) for k_ in range(4)]; put(boom(0.4, 80, 38), c, gain=0.08)
+    elif name == 'darkroom': put(liquid(0.7), c - 0.32, gain=0.08); put(whoosh(0.35, 500, 1500, q=0.8, peak=0.6), c - 0.32, gain=0.06); put(tick(0.06, 1500), c + 0.29, gain=0.14); put(buzz(0.3), c + 0.29, gain=0.03)
     # Kit XII (Phantom v4)
     elif name == 'trackwall': put(whoosh(0.60, 180, 1500, q=0.7, peak=0.5), c - 0.29, pan=0.0, gain=0.16); put(boom(0.45, 70, 32), c, gain=0.12)
     elif name == 'roomturn': put(whoosh(0.62, 300, 2300, q=0.8, peak=0.5), c - 0.30, gain=0.14); put(boom(0.45, 80, 36), c, gain=0.11)
@@ -789,8 +796,22 @@ def sfx_for(name, c, o, up):
         put(whoosh(0.25, 400, 4000, peak=0.9), c - 0.15, gain=0.06)
 
 
+for s in SHOTS:                                                   # Kit XIII lead-ins
+    if 'setup2' not in s.get('fx', ()): continue
+    c, o_ = s['end'], s.get('out')
+    if o_ == 'headlights': put(whoosh(0.4, 200, 700, q=0.8, peak=0.5), 0.10, gain=0.05)
+    elif o_ == 'slats': put(ratchet(0.3, 6), c - 0.85, gain=0.03)
+    elif o_ == 'lampdrop': put(crackle(1.2), c - 1.7, gain=0.05)
+    elif o_ == 'knifeshadow': put(shing(0.9), c - 1.05, pan=0.5, gain=0.04)
+    elif o_ == 'doorlight': put(lampcreak(0.5), c - 0.80, pan=0.5, gain=0.05)
+    elif o_ == 'roomturn': put(tick(0.06, 1700), c - 0.88, gain=0.09)
+    elif o_ == 'trackwall': [put(whoosh(0.22, 160, 420, q=0.9, peak=0.5), c - 1.1 + 0.2 * k_, gain=0.05) for k_ in range(5)]
+    elif o_ == 'evflash': put(shutter(), c - 0.59, pan=-0.4, gain=0.08); put(shutter(), c - 0.31, pan=0.4, gain=0.10)
+    elif o_ == 'dustprint': put(shimmer(0.5), c - 0.75, gain=0.025)
+    elif o_ == 'darkroom': put(tick(0.07, 1100), c - 0.99, gain=0.14); put(buzz(0.6), c - 0.97, gain=0.035)
+
 for s in SHOTS:                                                   # the set-up graphics have their own small sounds
-    if 'setup' not in s.get('fx', ()): continue
+    if 'setup' not in s.get('fx', ()) and not ('setup2' in s.get('fx', ()) and s.get('out') not in ('evflash', 'incision')): continue
     c, o_ = s['end'], s.get('out')
     if o_ == 'evflash': put(tick(0.05, 2600), c - 0.27, gain=0.09); put(tick(0.05, 2600), c - 0.19, gain=0.09); put(whoosh(0.4, 900, 1500, q=4, peak=0.5, sweep_pan=False), c - 0.80, gain=0.02)
     elif o_ == 'incision': [put(tick(0.03, 1300), c - 1.03 + 0.075 * k_, pan=0.2, gain=0.045) for k_ in range(7)]

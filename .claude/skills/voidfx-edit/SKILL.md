@@ -516,6 +516,13 @@ teeth > `bodybag`, first beads > `bloodrun`, plastic edge > `sheeting`, falling 
 grease-pencil ring > `evidencewall`). `trackwall` (`ax`, `sg`) tracks or cranes past a wall edge; `roomturn` pans ninety degrees round a corner.
 `motes`: parallax dust. `evidencewall` gained notes, plans, tape, print gloss and a swaying lamp. Clips chosen by measured sharpness.
 
+
+**Kit XIII ("Phantom" v5, `edits/phantom5`, 2026-12-21).** `headlights` (oncoming car flares over the lens), `slats` (venetian blind turns shut, then open),
+`knifeshadow` (shadow of a raised knife comes down), `doorlight` (the shot is a door that swings open), `dustprint` (powder swept over a huge print),
+`darkroom` (the next shot develops under the red safelight). `fx=['setup2']` adds their lead-ins (street lamps, blind shadows, knife shadow, shaft of light,
+print glint, safelight) plus sparks > `lampdrop`, torch > `roomturn`, fan shadow > `trackwall`, test flashes > `evflash`; other cuts fall back to `setup`.
+**Rejected: the surgeon's dashed line and `incision`'s lead-in, and the camera focus brackets (the `setup` graphics for `incision` and `evflash`). Do not use them.**
+
 ## Workflow for a new edit
 
 The user's stored footage is listed in `scenepacks/README.md` (Dexter S1, S2, S4 and mixes; The Flash S1, S2, S3, S5, all seasons, Blitzkrieg; plus a second voidfx reference edit). If `media/scenepacks/` is empty, run `bash scenepacks/fetch.sh [name-filter]` first. Shot lists are already in `scenepacks/catalog/<name>.json`. Choose the pack that matches the character the user asks for, and mix packs of the same show when one pack is too short. Put other inputs (song, new footage) in `media/`, which is gitignored and never committed. Tools need ffmpeg and `pip install numpy scipy opencv-python-headless soundfile`. The face model comes from rea-video's cache, `~/.cache/rea-video/models/face_detection_yunet_2023mar.onnx`. If that file is missing, get it from `https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx`; its sha256 starts with `8f2383e4`.
@@ -569,6 +576,7 @@ To add a new transition: write `t_<name>` in `timeline.py`, register it in `TRAN
 Update this file so the preference sticks. Change the rule and add a dated line to the log below. If a change only applies to one edit, put it in that edit's config instead.
 
 ### Preference log
+- 2026-12-21: Phantom v4 feedback: dislikes the surgeon lines and the camera focus brackets; wants still more graphics and transitions. No drawn lines or viewfinder graphics over his face; use light, shadow and physical objects instead. No transition repeated within an edit.
 - 2026-12-21: Phantom v3 feedback: "substantially better than the first version". Asked for more graphics and transitions, graphics that set the transitions up, cool camera pans and movement, sharper clips, a new opening scene and a more detailed loop.
 - 2026-12-21: Phantom v2 feedback: "kind of like" it, but too many unique transitions and it strays from the Dexter feel; wants cohesive, cinematic, loop included. For Dexter, stay inside ONE visual language (blood, steel, plastic, lamplight, evidence), repeat motifs, use clean cuts between set-pieces; no digital or novelty effects (halftone, tiles, datamosh, thermal, drum, vortex, liquid metal). This limits the density rule logged for v1.
 - 2026-12-21: Dexter x Phantom v1 feedback: "remake the edit but with more transitions and graphics and just better overall", and add sound effects. Dexter edits on a hard beat want the Remedy density: a different graphic on every cut, graphics on the drum hits, audible sound effects.

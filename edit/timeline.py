@@ -112,6 +112,7 @@ def layer(i, t, ez=1.0):
         elif name == 'cam': f = cam_fx(f, i, t, s)
         elif name == 'motes': f = motes_fx(f, i, t, s)
         elif name == 'setup': f = setup_fx(f, i, t, s)
+        elif name == 'setup2': f = setup2_fx(f, i, t, s) if s.get('out') in SETUP2 else setup_fx(f, i, t, s)
         elif name == 'slash': f = slash_fx(f, i, t, s)
         elif name == 'ghosthit': f = ghosthit_fx(f, i, t, s)
         elif name == 'emblempulse': f = emblempulse_fx(f, i, t, s)
@@ -8712,6 +8713,105 @@ def t_roomturn(t, c, A, B, a, b, sg=1):
     cor = np.where(onA, 1 - np.clip(sg * lxA, -1, 1), 1 + np.clip(sg * lxB, -1, 1)); yo = np.where(onA, mA[1], mB[1]); out = np.maximum(-yo, yo - H); mid = math.sin(math.pi * u); f = f * (1 - mid * (0.92 * np.exp(-cor / 0.13)))[..., None]; return f * (1 - ss(-60 * mid, 26, out) * min(1, mid * 5))[..., None] + (np.exp(-(cor / 0.006)) * mid * 0.12)[..., None]
 
 
+# ==== Kit XIII ("Phantom" v5): night drive, blinds, the raised knife, a door, print powder, the darkroom ====
+def t_headlights(t, c, A, B, a, b):
+    """An oncoming car: two headlights grow out of the dark, flare over the lens on the beat, and the next shot is behind the glare."""
+    if t < c: u = (t - a) / (c - a); k = u ** 2.6; f = layer(A, t, 1 + 0.05 * u) * (1 - 0.45 * ss(0, 0.6, u) * (1 - k)); g = 0.35 * ss(0, 0.12, u) + 2.4 * k; sep = lerp(0.045, 0.62, u ** 2.2) * W; r = lerp(16, 330, u ** 2.2)
+    else: e = (t - c) / (b - c); f = layer(B, t, 1.08 - 0.08 * eout(e)); g = 2.75 * (1 - e) ** 2.6; sep = lerp(0.62, 1.05, eout(e)) * W; r = lerp(330, 460, eout(e))
+    cy, L = 0.50 * H, np.zeros((H // 4, W // 4), np.float32); x, y = XX[::4, ::4], YY[::4, ::4]
+    for sg in (-1, 1):
+        d = np.hypot(x - W / 2 - sg * sep, y - cy); L = L + np.exp(-(d / r) ** 2) * 1.2 + 0.42 / (1 + (d / (1.5 * r)) ** 2) + 0.55 * np.exp(-np.abs(y - cy) / (5 + 0.05 * r)) * np.exp(-np.abs(x - W / 2 - sg * sep) / (2.6 * r + 90))
+    L = cv2.resize(np.float32(L), (W, H))[..., None] * g; return f + L * np.float32([0.86, 0.96, 1.0]) + np.clip(L - 0.5, 0, 1) * 0.25
+
+
+def t_slats(t, c, A, B, a, b):
+    """Venetian blinds: dark slats turn shut over the shot with light leaking between them, then turn open on the next one."""
+    k = _s5((t - a) / (c - a)) if t < c else 1 - _s5((t - c) / (b - c)); P = H / 13; y = YY + 0.055 * (XX - W / 2) + 34 * (t - c); n = np.floor(y / P); ph = y / P - n; kk = np.clip(k * 1.35 - 0.35 * (0.5 + 0.5 * np.sin(n * 2.4)), 0, 1) if 0 < k < 1 else np.full((H, W), k, np.float32)
+    w = 0.035 + 0.485 * kk; v = (ph - 0.5) / w; m = np.clip((w - np.abs(ph - 0.5)) * P / 1.6, 0, 1) * ss(0, 0.06, k); f = layer(A, t, 1 + 0.04 * k) if t < c else layer(B, t, 1 + 0.06 * k)
+    sh = np.clip((w + 0.10 - np.abs(ph - 0.62)) * 5, 0, 1); f = f * (1 - 0.6 * (sh * (1 - m) * min(1, 3 * k))[..., None]); side = 0.55 + 0.45 * np.exp(-((XX - 0.32 * W - 260 * (t - c)) / (0.42 * W)) ** 2)
+    s = (0.055 + 0.13 * np.clip(1 - v * v, 0, 1) + 0.50 * np.exp(-((v + 0.86) / 0.10) ** 2) + 0.02 * _noise('m1', 6, 5, 201)) * side; f = f * (1 - m[..., None]) + (s * m)[..., None] * np.float32([0.80, 0.95, 1.08])
+    for xc in (0.17, 0.83): q = np.exp(-(((XX - xc * W) / 4) ** 2)) * min(1, 4 * k); f = f * (1 - 0.8 * q[..., None]) + (q * 0.16 * side)[..., None]
+    return f
+
+
+def _knifeshadow(be, soft):
+    """Shadow of a raised carving knife and the fist round it. be: angle from upright toward the left. Returns (mask, signed distance to the spine)."""
+    x, y = XX[::2, ::2] - 0.97 * W, YY[::2, ::2] - 0.95 * H; al = np.arctan2(-x, -y); al = np.where(al < -2.2, al + 2 * math.pi, al); r = np.hypot(x, y); s, q = r * np.sin(al - be), r * np.cos(al - be); L = 0.90 * H; u = np.clip((q - 0.34 * H) / (L - 0.34 * H), 0, 1)
+    lead = 104 * np.sqrt(np.clip(1 - u ** 5.5, 0, 1)) * ss(0, 0.05, u) + 20; bl = np.minimum(np.minimum(lead - 20 - s, s + 58 * (1 - 1.0 * u ** 9)), np.minimum(q - 0.34 * H, L - q)); hd = np.minimum(40 - np.abs(s + 14), np.minimum(q + 0.2 * H, 0.36 * H - q)); kn = [58 - np.hypot(s - 62, q - (0.150 + 0.034 * j) * H) for j in range(4)]; fist = np.maximum(np.maximum(np.maximum(kn[0], kn[1]), np.maximum(kn[2], kn[3])), np.maximum(118 - np.hypot(s * 0.95 + 30, (q - 0.20 * H) * 0.72), 105 - np.abs(s + 20 + 0.35 * (0.20 * H - q)) - 2 * np.clip(q - 0.20 * H, 0, None)))
+    m = 1 / (1 + np.exp(np.clip(-np.maximum(np.maximum(bl, hd), fist) / soft, -40, 40))); up = lambda z: cv2.resize(np.float32(z), (W, H)); return up(m), up(np.where(q > -0.3 * H, s, -9999.0))
+
+
+def t_knifeshadow(t, c, A, B, a, b):
+    """The kill: the shadow of a raised knife comes down across the frame, and the next shot is behind its edge."""
+    u = clamp((t - a) / (b - a)); be = lerp(0.24, -0.02, ss(0, 0.26, u)) + 2.35 * clamp((u - 0.24) / 0.76) ** 2.1; m, s = _knifeshadow(be, 8); sw = ss(-40, -66, s) * (u > 0.24); Bf = layer(B, t, 1.08 - 0.08 * u); f = layer(A, t, 1 + 0.03 * u) * (1 - sw[..., None]) + Bf * (1 - 0.55 * np.exp(-np.clip(-s - 60, 0, None) / 210)[..., None]) * sw[..., None]
+    gl = np.exp(-((s + 60) / 4.0) ** 2) * (u > 0.24) * 0.55; return f * (1 - 0.95 * m[..., None]) + (gl * ss(0.24, 0.4, u) * (1 - ss(0.85, 1, u)))[..., None] * np.float32([1.05, 1.0, 0.95])
+
+
+def t_doorlight(t, c, A, B, a, b):
+    """The shot is a door in a dark room: light cracks along its edge, it swings open in perspective, and the camera goes through."""
+    u = clamp((t - a) / (b - a)); op = _s5((u - 0.05) / 0.80) * 0.8 + 0.2 * u; ph = op * math.radians(96); F = 1.15 * W; z = 1 + 1.05 * _s5((u - 0.22) / 0.78); X = np.float64([0, W, W, 0]); Y = np.float64([0, 0, H, H]); dz = X * math.sin(ph); px = W / 2 + (X * math.cos(ph) - W / 2) * F / (F + dz); py = H / 2 + (Y - H / 2) * F / (F + dz)
+    ox = 0.66 * W; q = np.float32(np.c_[ox + (px - ox) * z, H / 2 + (py - H / 2) * z]); M = cv2.getPerspectiveTransform(np.float32(np.c_[X, Y]), q); Af = np.float32(layer(A, t)); d = cv2.warpPerspective(Af * (0.92 - 0.80 * math.sin(ph) * ss(0, W, XX)[..., None] * 0.9), M, (W, H)); m = cv2.warpPerspective(np.ones((H, W), np.float32), M, (W, H))
+    ex = (q[1, 0] + q[2, 0]) / 2; Bf = layer(B, t, 1.14 - 0.14 * _s5(u)); g = XX - ex; hz = np.exp(-np.abs(g) / (60 + 420 * op)) * (1 - _s5((u - 0.35) / 0.55)); Bf = Bf * (0.55 + 0.45 * ss(0.1, 0.7, u)) + hz[..., None] * np.float32([0.62, 0.86, 1.0]) * 0.75 * ss(0, 0.12, u)
+    th = np.exp(-((g + 9 * z) / (8 * z)) ** 2) * m; f = d * m[..., None] + Bf * (1 - m[..., None]); return f + (th * 0.35 * (1 - op) * ss(0, 0.1, u))[..., None] * np.float32([0.75, 0.92, 1.0])
+
+
+def _print():
+    if 'fpr' in _K4: return _K4['fpr']
+    x, y = (XX - 0.50 * W) / (0.40 * W), (YY - 0.42 * H) / (0.29 * H); n, n2, n3 = _noise('bb1', 40, 3, 31), _noise('m1', 6, 5, 201), _noise('gr', 2, 2, 92); yb = np.where(y > 0, 0.55 * y, y); r = np.sqrt(x * x + yb * yb + 0.004); th = np.arctan2(yb, x)
+    q = 176 * r + 1.0 * th + 15.0 * (n - 0.5) + 16 * np.clip(y - 0.25, 0, None) * (1 - np.abs(x)); ed = np.hypot(x, y); rid = ss(-0.35, 0.45, np.sin(q)); nr = (n2 - n2.mean()) / n2.std(); brk = 0.30 + 0.70 * ss(-1.5, -0.7, nr + 0.5 * (n3 - 0.5)); brk = brk * (1 - 0.8 * np.exp(-((y - 0.30 - 0.45 * x) / 0.010) ** 2) * (x < 0.25)); _K4['fpr'] = np.float32(rid * brk * (0.45 + 0.75 * n3) * (1 - ss(0.80, 1.02, ed + 0.22 * (n - 0.5)))); return _K4['fpr']
+
+
+def t_dustprint(t, c, A, B, a, b):
+    """Dusting for prints: black powder is swept over the glass in soft strokes, one huge print comes up in it, and the powder
+    falls away from the next shot."""
+    u = clamp((t - a) / (b - a)); v = clamp(u / 0.54); s = 1.30 * (0.5 * v + 0.5 * v * v * (3 - 2 * v)); N = 4; bh = H / N; yy = YY + 60 * np.sin(XX / 330); i = np.clip(np.floor(yy / bh), 0, N - 1); xn = np.where(i % 2 == 0, XX / W, 1 - XX / W); fr = _noise('br', 5, 4, 91)
+    T = (i + xn) / N + 0.10 * (fr - 0.5) + 0.10 * np.abs(((yy / bh) % 1) - 0.5) ** 2; m = ss(-0.01, 0.13, s - T)[..., None]; k = ss(0.0, 1.0, (u - 0.64) / 0.24 + 1.1 * (_noise('bb2', 24, 5, 32) - 0.5) * (1 - ss(0.86, 0.98, u)) - 0.25 * (1 - ss(0.64, 0.9, u)))[..., None]; pr = _print(); gr = _noise('gr', 2, 2, 92); Bf = layer(B, t, 1.08 - 0.08 * u)
+    pw = (0.030 + 0.05 * gr + 0.66 * pr * (0.6 + 0.5 * gr))[..., None] * np.float32([0.92, 0.97, 1.0]); f = layer(A, t, 1 + 0.03 * u); f = f * (1 - m) + (pw * (1 - k) + Bf * (1 - 0.35 * (pr[..., None]) * (1 - ss(0.75, 1, u))) * k) * m
+    return f
+
+
+def t_darkroom(t, c, A, B, a, b):
+    """The darkroom: under the red safelight a blank sheet slides up into the tray, the next shot develops on it, and the white light comes on."""
+    R = np.float32([0.05, 0.05, 1.0]); u = clamp((t - a) / (c - a)); f = luma(layer(A, t))[..., None] * R * 1.15
+    e = clamp((t - c) / (b - c)); Bf = layer(B, t, 1.07 - 0.07 * eout(e)); top = lerp(1.04 * H, -0.06 * H, _s5(u)); sk = top + (XX - W / 2) * 0.10 * (1 - _s5(u)); p = YY - sk; m = ss(0, 3, p)[..., None]
+    n = _noise('bb1', 40, 3, 31); dv = ss(0.02, 0.62, e + 0.22 * (n - 0.5) * (1 - e)); l = np.clip(luma(Bf), 0, 1); am = math.exp(-2.2 * max(0, t - a)) * (1 - e); n2 = _noise('bb2', 24, 5, 32); wv = np.sin((YY + 0.35 * XX) / 60 + 15 * n - 11 * (t - a)) * np.sin((XX - 0.2 * YY) / 85 + 13 * n2 + 7 * (t - a)) * am
+    l = np.clip(l * 1.9, 0, 1) ** 0.8; tone = 1 - (1 - l) * np.clip(dv * (1.7 - 0.9 * l), 0, 1); lit = 0.60 + 0.10 * wv + 0.35 * np.clip(wv, 0, 1) ** 4; sheet = (tone * lit)[..., None] * R + (0.18 * np.clip(wv, 0, 1) ** 6)[..., None] * np.float32([0.3, 0.3, 1])
+    on = _s5((e - 0.52) / 0.40); sheet = sheet * (1 - on) + Bf * on + 0.16 * math.sin(math.pi * on); return f * (1 - 0.6 * np.exp(-np.clip(-p, 0, None) / 40) * (u > 0.02))[..., None] * (1 - m) + sheet * m
+
+
+SETUP2 = ('headlights', 'slats', 'lampdrop', 'knifeshadow', 'doorlight', 'roomturn', 'trackwall', 'evflash', 'dustprint', 'darkroom')
+
+
+def setup2_fx(f, i, t, s):
+    """Lead-ins for Kit XIII, and for the cuts that had none."""
+    o, d = s.get('out'), s['end'] - t
+    if d < -0.01: return f
+    if o == 'headlights':                                                # street lamps rake over his face as he drives
+        for k in range(3):
+            p = ((t + 0.10 + k * 0.42) / 0.62); q = p - 0.42 * k * 2; x = lerp(-0.5, 1.6, (t * 1.35 + 0.72 * k) % 2.16 / 1.2) * W; bd = np.exp(-((XX + 0.45 * (YY - H / 2) - x) / 150) ** 2); f = f * (1 + 0.85 * bd[..., None] * np.float32([0.45, 0.80, 1.05])) + bd[..., None] * np.float32([0.004, 0.012, 0.02])
+        return f
+    if o == 'slats':                                                     # light through a blind falls across him
+        k = _s5((0.95 - d) / 0.5); y = YY + 0.055 * (XX - W / 2) + 34 * (t - s['end']); v = np.sin(2 * math.pi * y / (H / 13) - math.pi / 2) ; return f * (1 - k * 0.80 * ss(-0.15, 0.35, v))[..., None] * (1 + 0.25 * k)
+    if o == 'lampdrop' and d < 1.75:                                     # sparks lift off the burning photograph
+        rg = np.random.default_rng(12); m = np.zeros((H, W), np.float32); k = ss(0, 0.3, 1.75 - d) * ss(0.35, 0.8, d)
+        for j in range(46):
+            lf = rg.uniform(0.7, 1.3); a_ = ((1.75 - d) + rg.uniform(0, lf)) % lf / lf; x0, y0 = rg.uniform(0.38, 0.85) * W, 0.66 * H; w_, sp = rg.uniform(14, 60), rg.uniform(500, 1250); h_ = rg.uniform(0, 6.3); P_ = lambda z: (x0 + w_ * math.sin(5 * z + h_) + 90 * z * math.cos(h_), y0 - sp * z); r = rg.uniform(1.5, 4.5) * (1 - a_)
+            _ink([P_(a_), P_(max(0, a_ - 0.03))], max(1, int(2 * r)), m) if a_ > 0.02 else None
+        return f + (m[..., None] * np.float32([0.25, 0.62, 1.1]) + _soft(m, 10)[..., None] * np.float32([0.05, 0.35, 1.0]) * 1.8) * k
+    if o == 'knifeshadow' and d < 1.15: k = _s5((1.15 - d) / 0.75); m, _ = _knifeshadow(lerp(-0.22, 0.24, k) + 0.012 * math.sin(5 * t), lerp(26, 8, k)); return f * (1 - 0.95 * min(1, 2 * k) * m[..., None])      # the shadow of a raised knife
+    if o == 'doorlight' and d < 0.8: k = _s5((0.8 - d) / 0.6); w_ = 0.30 * W * k; x = XX - 0.97 * W + 0.10 * (YY - H / 2); return f * (1 - 0.30 * k + (1.1 * k * np.exp(-(np.clip(np.abs(x) - w_ / 2, 0, None) / 26) ** 2))[..., None] * np.float32([0.72, 0.95, 1.1])) + (0.05 * k * np.exp(-np.abs(x) / 90))[..., None] * np.float32([0.7, 0.9, 1.0])      # a door opens somewhere and light falls on him
+    if o == 'roomturn' and d < 0.9: k = (0.9 - d) / 0.9; en = ss(0, 0.25, k); x, y = lerp(-0.25, 1.15, _s5(k)) * W, (0.36 + 0.10 * math.sin(5 * k)) * H; r = np.hypot(XX - x, (YY - y) * 0.86); q = 1 - ss(230, 400, r); ring = np.exp(-((r - 300) / 26) ** 2); return f * (1 + en * (-0.62 + 1.25 * q + 0.30 * ring))[..., None] + (0.03 * en * q)[..., None]      # a torch searches the room
+    if o == 'trackwall' and d < 1.2: k = ss(0, 0.45, 1.2 - d); an = np.arctan2(YY - 0.16 * H, XX - 0.80 * W) + 3.1 * t; r = np.hypot(XX - 0.80 * W, YY - 0.16 * H); v = np.cos(5 * an + r / 900); return f * (1 - 0.62 * k * _soft(ss(0.15, 0.55, v), 12)[..., None])      # a ceiling fan's shadow turns over him
+    if o == 'evflash':                                                   # the flash is tested: two hard bursts from the side
+        for tt, sd in ((0.58, 0), (0.30, 1)):
+            e = tt - d
+            if e >= 0: g = math.exp(-e / 0.055); x = XX / W if sd else 1 - XX / W; f = f * (1 + g * (1.9 * np.clip(x, 0, 1) ** 1.5 - 0.25)[..., None]) + g * 0.05
+        return f
+    if o == 'dustprint' and d < 0.8: k = _s5((0.8 - d) / 0.5); sw = np.exp(-((XX + 0.4 * YY - lerp(-0.2, 1.9, k) * W) / 260) ** 2); return f + (_print() * (0.10 * k + 0.55 * sw * k))[..., None] * np.float32([1.0, 0.95, 0.85])      # a print on the glass catches the light
+    if o == 'darkroom' and d < 1.0: k = ss(0.0, 0.14, 1.0 - d) * (0.75 if 0.80 < d < 0.85 else 1); return lerp(f, luma(f)[..., None] * np.float32([0.05, 0.05, 1.0]) * 1.15, k)      # the safelight clicks on
+    return f
+
+
 TRANSITIONS = {
     'cut':       (lambda c, o: (c, c), None),
     'leaf':      (lambda c, o: (c - .15, c + .15), lambda t, c, A, B, o: t_leaf(t, c, A, B, o.get('ang', -38), o.get('seed', 3))),
@@ -8845,6 +8945,13 @@ TRANSITIONS = {
     'flowwhip':  (lambda c, o: (c - .18, c + .18), lambda t, c, A, B, o: t_flowwhip(t, c, A, B, c - .18, c + .18)),
     'boltfollow': (lambda c, o: (c - .30, c + .30), lambda t, c, A, B, o: t_boltfollow(t, c, A, B, c - .30, c + .30)),
     'timestop':  (lambda c, o: (c - o.get('hold', .382), c + .20), lambda t, c, A, B, o: t_timestop(t, c, A, B, c - o.get('hold', .382), c + .20)),
+    # Kit XIII (Phantom v5)
+    'headlights': (lambda c, o: (c - 0.42, c + 0.42), lambda t, c, A, B, o: t_headlights(t, c, A, B, c - 0.42, c + 0.42)),
+    'slats': (lambda c, o: (c - 0.34, c + 0.40), lambda t, c, A, B, o: t_slats(t, c, A, B, c - 0.34, c + 0.40)),
+    'knifeshadow': (lambda c, o: (c - 0.42, c + 0.36), lambda t, c, A, B, o: t_knifeshadow(t, c, A, B, c - 0.42, c + 0.36)),
+    'doorlight': (lambda c, o: (c - 0.30, c + 0.46), lambda t, c, A, B, o: t_doorlight(t, c, A, B, c - 0.30, c + 0.46)),
+    'dustprint': (lambda c, o: (c - 0.48, c + 0.36), lambda t, c, A, B, o: t_dustprint(t, c, A, B, c - 0.48, c + 0.36)),
+    'darkroom': (lambda c, o: (c - 0.34, c + 0.56), lambda t, c, A, B, o: t_darkroom(t, c, A, B, c - 0.34, c + 0.56)),
     # Kit XII (Phantom v4)
     'trackwall': (lambda c, o: (c - .30, c + .32), lambda t, c, A, B, o: t_trackwall(t, c, A, B, c - .30, c + .32, o.get('ax', 0), o.get('sg', 1))),
     'roomturn':  (lambda c, o: (c - .32, c + .34), lambda t, c, A, B, o: t_roomturn(t, c, A, B, c - .32, c + .34, o.get('sg', 1))),
