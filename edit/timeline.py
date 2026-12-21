@@ -7906,11 +7906,11 @@ def t_lampswing(t, c, A, B, a, b):
     after = clamp((t - c) / (b - c))
     if t < c - 0.10:
         f = layer(A, t, 1 + 0.03 * clamp((t - a) / (c - a)))
-        f = f * lerp(np.ones((1, 1, 3), np.float32), _lightmap(bx, by, 0.50 * H, 0.50), on)
+        f = f * lerp(np.ones((1, 1, 3), np.float32), _lightmap(bx, by, 0.50 * H, 0.65), on)
     else:
         v = S5(clamp((t - (c - 0.10)) / 0.34))
         Rp = lerp(0.18 * H, 1.6 * H, v)
-        Af = layer(A, t) * _lightmap(bx, by, 0.50 * H, 0.50)
+        Af = layer(A, t) * _lightmap(bx, by, 0.50 * H, 0.65)
         Bf = layer(B, t, 1.08 - 0.08 * eout(after)) * lerp(_lightmap(bx, by, 0.6 * H, 0.55), np.ones((1, 1, 3), np.float32), ss(0.2, 1.0, after))
         d = np.sqrt((XX - bx) ** 2 + (YY - by) ** 2); m = 1 - ss(Rp * 0.6, Rp, d)
         f = Af * (1 - m[..., None]) + Bf * m[..., None]
@@ -8058,7 +8058,7 @@ def t_phantom(t, c, A, B, a, b):
     key2 = lum + nz * 0.25
     lit = ss(th - 0.05, th + 0.05, key2)
     edge = np.exp(-((key2 - th) / 0.05) ** 2) * (0 < th < 0.98)
-    dark = src * 0.22 * np.float32([1.0, 0.9, 0.9])
+    dark = src * 0.32 * np.float32([1.0, 0.9, 0.9])
     f = dark * (1 - lit[..., None]) + src * lit[..., None]
     return f + edge[..., None] * np.float32([0.04, 0.03, 0.45]) * 0.8
 

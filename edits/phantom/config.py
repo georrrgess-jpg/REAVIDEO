@@ -36,15 +36,15 @@ NOIR = dict(con=1.16, tint=(1.03, 0.98, 0.98))                 # dark noir, a li
 def g(sat, gain, **kw): return dict(NOIR, sat=sat, rk=1.0, gain=gain, **kw)
 
 SHOTS = [
- dict(name='dark_smirk', out='lampswing', fx=['bump'],                          pack=D,  src=32.70,  x=0.50, push=(1.00, 1.06), **g(0.55, 1.45)),   # smirk in the dark (the lamp swings in)
+ dict(name='dark_smirk', out='lampswing', fx=['bump'],                          pack=D,  src=32.70,  x=0.50, push=(1.00, 1.06), **g(0.55, 2.00)),   # smirk in the dark (the lamp swings in)
  dict(name='upside_lamp', beats=5, out='cut', fx=['bump'],                       pack=B2, src=101.50, x=0.50, push=(1.00, 1.05), **g(0.50, 1.10)),   # upside down under a cold lamp
  dict(name='blood_smile', beats=3, out='lenswipe', punch={'z': 1.12, 'flash': 0.06}, fx=['bump'], pack=D, src=38.00, x=0.50, push=(1.00, 1.04), **g(0.55, 1.00)),   # the bloodied smile
  dict(name='light_strip', beats=5, out='cut', fx=['bump'],                       pack=D,  src=100.00, x=0.50, push=(1.00, 1.05), **g(0.55, 1.30)),   # in the dark by a strip of light
  dict(name='intense', beats=3, out='bodybag', fx=['bump', 'flicker'],             pack=D,  src=57.30,  x=0.50, push=(1.00, 1.04), **g(0.55, 1.05)),
  dict(name='red_face', beats=5, out='cut', fx=['bump', 'passenger'],             pack=B2, src=205.80, x=0.50, push=(1.00, 1.05), **g(0.60, 1.30)),   # red-lit: the Dark Passenger
  dict(name='intense2', beats=3, out='phantom', punch={'z': 1.12, 'flash': 0.06}, fx=['bump', 'flicker'], pack=D, src=272.80, x=0.50, push=(1.00, 1.04), **g(0.55, 1.10)),
- dict(name='slide', beats=5, out='cut', fx=['bump'],                             pack=C4, src=226.85, x=0.50, push=(1.00, 1.05), **g(0.55, 1.15)),   # a blood slide held up to the light
- dict(name='syringe', beats=3, out='cut', fx=['bump', 'flicker'],                pack=D,  src=219.30, x=0.58, push=(1.00, 1.04), **g(0.60, 1.30)),   # M99
+ dict(name='slide', beats=5, out='cut', fx=['bump'],                             pack=C4, src=226.85, x=0.50, push=(1.00, 1.05), **g(0.55, 1.60)),   # a blood slide held up to the light
+ dict(name='night_face', beats=3, out='cut', fx=['bump', 'flicker'],             pack=D,  src=103.00, x=0.50, push=(1.00, 1.04), **g(0.55, 1.35)),   # night, cold light on his face
  dict(name='low_key', beats=5, out='cut', fx=['bump'],                           pack=B2, src=323.70, x=0.50, push=(1.00, 1.05), **g(0.55, 1.25)),
  dict(name='dark_look', beats=2, out='caseboard', fx=['bump', 'flicker'],        pack=D,  src=159.60, x=0.50, push=(1.00, 1.04), **g(0.55, 1.15)),   # into the case board
 ]
